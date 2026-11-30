@@ -83,7 +83,7 @@ class MainActivity:ComponentActivity() {
             } }
         }
         visorCard.addView(connectionToggle)
-        visorCard.addView(label("Say “Hey Meta, Home Machine please turn on the car.” Replies pop up automatically. Swipe up/down through long answers; swipe right to Reply. Done closes the Display. The view closes after 10 seconds without input.",14,dim))
+        visorCard.addView(label("Say “Hey Meta, Home Machine please turn on the car.” Replies pop up automatically. Swipe up/down through long answers; swipe right to Reply. Done closes the Display. The view closes after 20 seconds without input.",14,dim))
         visorCard.addView(Switch(this).apply {
             text="Speak completed answers";setTextColor(Color.WHITE);isChecked=store.speak
             setOnCheckedChangeListener{_,value->store.speak=value}

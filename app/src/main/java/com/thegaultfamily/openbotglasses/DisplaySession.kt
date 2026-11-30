@@ -25,7 +25,7 @@ internal class DisplaySession(private val scope: CoroutineScope, private val onT
     fun touch() {
         if (!visible) return
         timer?.cancel()
-        timer = scope.launch { delay(10_000); timer = null; onTimeout() }
+        timer = scope.launch { delay(20_000); timer = null; onTimeout() }
     }
     fun stage(actions: Map<String, suspend () -> Unit>) { pending = actions.toMap() }
     fun commit(visit: Long) {

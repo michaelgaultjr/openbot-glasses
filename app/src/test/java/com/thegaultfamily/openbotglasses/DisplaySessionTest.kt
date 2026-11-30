@@ -8,15 +8,15 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DisplaySessionTest {
-    @Test fun closesAfterTenSecondsEvenWithBackgroundRedraws()=runTest {
+    @Test fun closesAfterTwentySecondsEvenWithBackgroundRedraws()=runTest {
         var closes=0
         lateinit var display:DisplaySession
         display=DisplaySession(this){closes++;display.hide()}
         val visit=display.open()
-        advanceTimeBy(6000)
+        advanceTimeBy(15000)
         assertEquals(visit,display.open())
         display.stage(mapOf("done" to {}));display.commit(visit)
-        advanceTimeBy(3999);runCurrent();assertEquals(0,closes)
+        advanceTimeBy(4999);runCurrent();assertEquals(0,closes)
         advanceTimeBy(1);runCurrent();assertEquals(1,closes)
     }
     @Test fun responseReopensDismissedReaderWithoutAPrompt()=runTest {
@@ -26,12 +26,12 @@ class DisplaySessionTest {
         assertTrue(display.visible)
         display.hide()
     }
-    @Test fun responseGetsTenSecondsWhenProcessingViewWasAlmostExpired()=runTest {
+    @Test fun responseGetsTwentySecondsWhenProcessingViewWasAlmostExpired()=runTest {
         var closes=0
         val display=DisplaySession(this){closes++}
-        display.open();advanceTimeBy(9500)
+        display.open();advanceTimeBy(19500)
         display.responseArrived()
-        advanceTimeBy(9999);runCurrent();assertEquals(0,closes)
+        advanceTimeBy(19999);runCurrent();assertEquals(0,closes)
         advanceTimeBy(1);runCurrent();assertEquals(1,closes)
         display.hide()
     }
@@ -46,8 +46,8 @@ class DisplaySessionTest {
     @Test fun gestureRestartsTimeoutAndDismissalCancelsIt()=runTest {
         var closes=0
         val display=DisplaySession(this){closes++}
-        display.open();advanceTimeBy(9000);display.touch()
-        advanceTimeBy(9000);runCurrent();assertEquals(0,closes)
+        display.open();advanceTimeBy(19000);display.touch()
+        advanceTimeBy(19000);runCurrent();assertEquals(0,closes)
         display.hide();advanceTimeBy(2000);runCurrent();assertEquals(0,closes)
     }
     @Test fun bothDisplayedAndIncomingButtonsWorkDuringRender()=runTest {

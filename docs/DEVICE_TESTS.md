@@ -9,7 +9,7 @@ Not yet executed on physical hardware. Start with harmless echo requests; only t
 | “Hey Meta, Home Machine please reply ready” | Same route and clean text |
 | Slow task taking 30–60 seconds | No continuous listening; eventual result appears |
 | Reply on completed Display response | One transcript goes to the same agent; no repeated name needed |
-| Reply with silence | Stops listening and closes the view after 10 seconds without speech or input |
+| Reply with silence | Stops listening and closes the view after 20 seconds without speech or input |
 | Reply then Back or Done | Stops transcription; no request sent |
 | Structured question with choices | Exact option label and opaque request ID submitted; no synthetic chat message |
 | Two-question prompt | Collects both answers and submits once |
@@ -30,8 +30,8 @@ Record Android version, Visor version, glasses firmware, first-acknowledgment ti
 
 - Open a completed response: Done is initially focused; one right swipe focuses Reply. Tap both controls on separate visits.
 - Tap while a status redraw is arriving: the button must still work; repeated tap delivery must not submit a duplicate.
-- Leave any view untouched for 10 seconds: it clears; a slow task continues and later posts a card.
-- Swipe at 8 seconds: view stays until 10 seconds after that input. Background polling must not extend it.
+- Leave any view untouched for 20 seconds: it clears; a slow task continues and later posts a card.
+- Swipe at 8 seconds: view stays until 20 seconds after that input. Background polling must not extend it.
 - Refresh agents, uncheck one, refresh again: it stays unchecked. Recheck: custom names are restored.
 - Change multiple checkboxes rapidly: only one reconnection after the last change. Existing tasks continue polling.
 - Disable every agent: no registered voice offer, no empty-offer error, no quick-send target.
@@ -42,7 +42,7 @@ The VDK acknowledges voice.reply before the native assistant finishes its own ha
 ## 0.1.2 automatic response reader
 
 - Send a slow echo request, then press Done on the processing view. Completion must open the full reader automatically, without opening a notification or Briefing widget.
-- Let the processing screen time out instead: completion still opens the reader with a fresh 10-second inactivity window.
+- Let the processing screen time out instead: completion still opens the reader with a fresh 20-second inactivity window.
 - With a long reply, swipe down/up through all pages. Right must still select Reply; Done stays the default action. Previous/Next remain available.
 - Complete another agent's task while dictating a reply: show the queued response after capture ends, without cutting off speech.
 - Complete two tasks together: the second reader opens after Done/timeout on the first. Cards keep both results for later.
