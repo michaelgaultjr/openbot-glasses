@@ -2,6 +2,7 @@ package com.thegaultfamily.openbotglasses
 
 import com.macedonga.visor.kit.protocol.LayoutBox
 import com.macedonga.visor.kit.protocol.LayoutEnd
+import com.macedonga.visor.kit.protocol.InputAction
 import kotlinx.coroutines.*
 
 /** A display visit survives redraws, but never a dismissal. Only wearer input extends it. */
@@ -14,6 +15,12 @@ internal class DisplaySession(private val scope: CoroutineScope, private val onT
     fun open(): Long {
         if (!visible) { visible = true; revision++; touch() }
         return revision
+    }
+    /** A new response gets a full reading window, even when the processing view is almost expired. */
+    fun responseArrived(): Long {
+        val visit=open()
+        touch()
+        return visit
     }
     fun touch() {
         if (!visible) return
@@ -46,4 +53,11 @@ internal fun LayoutBox.responseActions(done: String, reply: String? = null) {
         button(done, "Done") { primary = true }
         if (reply != null) button(reply, "Reply")
     }
+}
+
+/** Vertical gestures page text; horizontal gestures remain native Done/Reply navigation. */
+internal fun readerPage(current: Int, count: Int, action: InputAction): Int = when(action) {
+    InputAction.NAV_DOWN -> (current+1).coerceAtMost(count-1)
+    InputAction.NAV_UP -> (current-1).coerceAtLeast(0)
+    else -> current
 }

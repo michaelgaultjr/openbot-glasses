@@ -19,6 +19,30 @@ class DisplaySessionTest {
         advanceTimeBy(3999);runCurrent();assertEquals(0,closes)
         advanceTimeBy(1);runCurrent();assertEquals(1,closes)
     }
+    @Test fun responseReopensDismissedReaderWithoutAPrompt()=runTest {
+        val display=DisplaySession(this){}
+        display.open();display.hide()
+        display.responseArrived()
+        assertTrue(display.visible)
+        display.hide()
+    }
+    @Test fun responseGetsTenSecondsWhenProcessingViewWasAlmostExpired()=runTest {
+        var closes=0
+        val display=DisplaySession(this){closes++}
+        display.open();advanceTimeBy(9500)
+        display.responseArrived()
+        advanceTimeBy(9999);runCurrent();assertEquals(0,closes)
+        advanceTimeBy(1);runCurrent();assertEquals(1,closes)
+        display.hide()
+    }
+    @Test fun verticalPagingLeavesRightSwipeForReply() {
+        assertEquals(1,readerPage(0,3,InputAction.NAV_DOWN))
+        assertEquals(0,readerPage(1,3,InputAction.NAV_UP))
+        assertEquals(0,readerPage(0,3,InputAction.NAV_UP))
+        assertEquals(2,readerPage(2,3,InputAction.NAV_DOWN))
+        assertEquals(0,readerPage(0,3,InputAction.NAV_RIGHT))
+        assertEquals(1,readerPage(1,3,InputAction.NAV_LEFT))
+    }
     @Test fun gestureRestartsTimeoutAndDismissalCancelsIt()=runTest {
         var closes=0
         val display=DisplaySession(this){closes++}

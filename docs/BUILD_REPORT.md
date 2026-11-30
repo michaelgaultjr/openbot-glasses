@@ -1,3 +1,11 @@
+# 0.1.2 preview
+
+Version code 3 opens completed responses automatically in the Display reader, starts a fresh 10-second inactivity timer, and adds vertical gesture paging while preserving the Done/Reply action row. Results queue during a reply capture or while another result is being read. Briefing cards remain as history.
+
+The build workflow checks APK assembly, unit tests, Android lint, and host integration tests. Physical popup, swipe, and focus behavior still requires the DEVICE_TESTS.md acceptance checks.
+
+---
+
 # 0.1.1 preview
 
 Version code 2 adds default-focused Done/Reply actions, resilient click callbacks, a 10-second input-driven display timeout, immediate native voice handoff, and automatic agent selection/save/reconnect.

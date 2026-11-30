@@ -2,14 +2,14 @@
 
 An Android companion for **Visor + Meta Ray-Ban Display**, routing named voice requests to your OpenBot agents. Independent project; not affiliated with Meta, Visor, or OpenBot.
 
-**Preview 0.1.1.** The app and host service need a real-device acceptance test before everyday use. No changes to Visor or OpenBot are required. This is a task dispatcher, not a replacement conversational model.
+**Preview 0.1.2.** The app and host service need a real-device acceptance test before everyday use. No changes to Visor or OpenBot are required. This is a task dispatcher, not a replacement conversational model.
 
 ## What it does
 
 - “Hey Meta, ask Home Machine to turn on the car.”
 - “Hey Meta, Home Machine please turn on the car.”
 - Visor intercepts the registered name without sending the request through its model. The companion immediately returns an empty voice reply with `listen=false` (no acknowledgment TTS delay), then sends only the task text to OpenBot.
-- A foreground connection checks accepted deliveries every 1.5 seconds. Completed responses appear in the phone, on the glasses' Briefing cards, and on the active Display view. Spoken answers can be disabled.
+- A foreground connection checks accepted deliveries every 1.5 seconds. Completed responses automatically open the Display reader, even after the processing screen was closed. Long answers page with up/down navigation or Previous/Next; right still selects Reply. Each response starts a fresh 10-second reading window. Multiple results queue while reading a result or speaking a reply. Briefing cards remain as history, and the phone retains the full answer. Spoken answers can be disabled.
 - **Done** is focused first in the horizontal action bar; **Reply** is one swipe right. Reply listens for one completed utterance. The display and capture close after 10 seconds without input; swipes, clicks and recognized speech reset the timer. Background polling does not. The microphone subscription closes before the network request. **Done** closes the view; work continues.
 - Reply is available on the most recent task for that agent. Older cards stay readable but cannot silently redirect a follow-up into a newer conversation.
 - Structured OpenBot questions show choices or a Reply control. Answers retain the original request and question IDs. Expired questions are rejected.
@@ -55,7 +55,7 @@ python3 host/install.py --bind YOUR_LAN_IP --automation-dir /path/to/OpenBot/aut
 
 ## Install the APK
 
-Install `openbot-glasses-0.1.1-preview.apk` on the Android phone that runs Visor. The preview uses debug signing and requires Android 12 or later.
+Install `openbot-glasses-0.1.2-preview.apk` on the Android phone that runs Visor. The preview uses debug signing and requires Android 12 or later.
 
 1. Enter the host URL, such as `http://10.10.100.100:8787`, and its token.
 2. Agents load automatically after valid connection details are entered. **Refresh agents** checks again. Check or uncheck agents to choose which are accessible. Voice names default to their agent names; alternate names are comma separated.

@@ -30,6 +30,10 @@ class BridgeService:Service() {
     private val display=DisplaySession(scope){closeDisplay()}
     private var shown:String?=null
     private var page=0
+    private var pageCount=1
+    private var reader=false
+    private var responseOnScreen:String?=null
+    private val pendingResponses=ArrayDeque<Task>()
     private var screen=0
     private val actions=mutableMapOf<String,suspend()->Unit>()
     private val prompts=mutableMapOf<String,JSONObject>()
@@ -93,7 +97,7 @@ class BridgeService:Service() {
     }
     private fun forgetDisplay() {
         display.hide(); listening?.cancel(); inputs?.cancel(); inputs=null
-        shown=null; actions.clear()
+        shown=null; reader=false; responseOnScreen=null; actions.clear()
     }
     private suspend fun stopListening() {
         val capture=listening; listening=null
@@ -114,7 +118,15 @@ class BridgeService:Service() {
                 v.display.layout.show(layout)
                 display.commit(visit)
                 if(display.visible && inputs?.isActive!=true) inputs=scope.launch {
-                    guarded { v.glasses.inputs.collect { display.touch() } }
+                    guarded { v.glasses.inputs.collect { input ->
+                        display.touch()
+                        if(reader && listening?.isActive!=true) {
+                            val next=readerPage(page,pageCount,input.action)
+                            if(next!=page) tasks.find{it.id==shown}?.let { task ->
+                                page=next;displayAction{show(task)}
+                            }
+                        }
+                    } }
                 }
             } catch(e:Exception){display.rollback();throw e}
         }
@@ -138,6 +150,7 @@ class BridgeService:Service() {
         Live.status.value=message
         if(visor==null)return
         val visit=display.open()
+        reader=false
         actions.clear(); screen++; val id="$screen-dismiss"
         actions[id]={closeDisplay()}
         try { withTimeout(3000){render(Layout{padding=20;gap=12;text("OpenBot Glasses"){style=LayoutStyle.HEADING};text(message.take(800));responseActions(id)},actions.toMap(),visit)} }
@@ -230,23 +243,43 @@ class BridgeService:Service() {
                 store.save(tasks)
             } catch(e:Exception) {if(e is CancellationException)throw e; Live.status.value="Waiting for host • ${e.message}"}
         }
+        guarded{presentResponse()}
+    }
+    private suspend fun presentResponse() {
+        if(visor==null || listening?.isActive==true)return
+        // Give each result a chance to be read. Done/timeout advances to the next result.
+        if(display.visible && responseOnScreen==shown && responseOnScreen!=null)return
+        val task=pendingResponses.removeFirstOrNull() ?: return
+        try {
+            page=0
+            display.responseArrived()
+            responseOnScreen=task.id
+            show(task)
+            if(store.speak) scope.launch {guarded{speech.withLock {
+                if(shown!=task.id || !display.visible || listening?.isActive==true)return@withLock
+                val answer=task.answer.ifBlank{task.error.ifBlank{"Request ${task.status}. No text response returned."}}
+                visor?.voice?.speak((if(answer.length<=380)"${task.name}: $answer" else "${task.name} has a response on your display.").take(500))
+            }}}
+        } catch(e:Exception) {
+            responseOnScreen=null
+            pendingResponses.addFirst(task)
+            throw e
+        }
     }
     private suspend fun finishTask(task:Task) {
         task.announced=true; store.save(tasks)
         val answer=task.answer.ifBlank{task.error.ifBlank{"Request ${task.status}. No text answer returned."}}
+        pendingResponses.addLast(task)
+        // Open the actual reader first; cards are optional history, not the entry point.
+        guarded{presentResponse()}
         runCatching{getSystemService(NotificationManager::class.java).notify(noticeId++,notification("results",task.name,answer.take(200)))}
         val v=visor ?: return
-        guarded{v.notify.post(task.id,task.name,answer.take(200))}
         guarded{v.display.cards.set(task.id,task.name.take(40)) {
             text(task.name){style=LayoutStyle.HEADING}; text(answer.take(300))
             detail {text(task.name){style=LayoutStyle.HEADING}; text(answer.take(1800)); button("open","Open response")}
         }}
         // Bounded Briefing history, matching the phone history's retention policy.
         tasks.filter{!it.active}.dropLast(5).forEach{old -> guarded{v.display.cards.remove(old.id)}}
-        if(shown==task.id && listening?.isActive!=true) guarded{show(task)}
-        if(store.speak && listening?.isActive!=true) scope.launch {guarded{speech.withLock {
-            v.voice.speak((if(answer.length<=380)"${task.name}: $answer" else "${task.name} has a response. Open the card to read it.").take(500))
-        }}}
     }
     private suspend fun attention(task:Task) {
         runCatching{getSystemService(NotificationManager::class.java).notify(noticeId++,notification("results",task.name,"A question or approval needs your attention."))}
@@ -261,9 +294,9 @@ class BridgeService:Service() {
         check(visor!=null){"Connect to Visor first."}
         val visit=display.open()
         if(shown!=task.id) page=0
-        shown=task.id; actions.clear(); screen++
+        shown=task.id; reader=true; actions.clear(); screen++
         val content=task.answer.ifBlank{task.error.ifBlank{if(task.active)"${task.status.replaceFirstChar{it.uppercase()}}… You can close this screen while the agent works." else "No text response returned."}}
-        val chunks=content.chunked(650).ifEmpty{listOf("")}; page=page.coerceIn(0,chunks.lastIndex)
+        val chunks=content.chunked(650).ifEmpty{listOf("")}; pageCount=chunks.size; page=page.coerceIn(0,chunks.lastIndex)
         val generation=screen
         fun action(label:String, work:suspend()->Unit):Pair<String,String> {
             val id="$generation-${actions.size}"; actions[id]={if(display.visible && display.revision==visit && shown==task.id)work()}; return id to label
@@ -281,7 +314,7 @@ class BridgeService:Service() {
         render(Layout {
             padding=20; gap=10
             text(task.name){style=LayoutStyle.HEADING}
-            text("${task.status} • ${page+1}/${chunks.size}"){style=LayoutStyle.META}
+            text(if(chunks.size>1)"${page+1}/${chunks.size} • swipe up/down" else task.status){style=LayoutStyle.META}
             text(chunks[page])
             if(request!=null)text("${task.name} has a pending question.")
             if((pending?.optJSONArray("approvals")?.length()?:0)>0 || (pending?.optJSONArray("browserTakeovers")?.length()?:0)>0 || request?.optBoolean("requiresOpenBot")==true)
@@ -292,6 +325,7 @@ class BridgeService:Service() {
         Live.status.value="Connected • microphone off"
     }
     private suspend fun question(task:Task,request:JSONObject,index:Int,answers:JSONObject) {
+        reader=false
         val visit=display.revision
         val fresh=api.pending(task.agent).getJSONArray("prompts")
         if(!display.visible || display.revision!=visit)return
@@ -328,6 +362,7 @@ class BridgeService:Service() {
         if(onAnswer==null)require(tasks.lastOrNull{it.agent==task.agent}?.id==task.id){"A newer request exists. Open its latest response."}
         stopListening()
         val visit=display.open()
+        reader=false
         display.touch()
         // LAZY avoids assigning an already-completed capture back into listening.
         val capture=scope.launch(start=CoroutineStart.LAZY) {

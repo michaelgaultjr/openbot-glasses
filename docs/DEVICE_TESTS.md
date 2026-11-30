@@ -38,3 +38,11 @@ Record Android version, Visor version, glasses firmware, first-acknowledgment ti
 - The extra glasses-input scope must be granted once when upgrading.
 
 The VDK acknowledges voice.reply before the native assistant finishes its own handoff. Confirm microphone indicators on the actual firmware; no independent force-stop API is exposed by VDK 0.1.2.
+
+## 0.1.2 automatic response reader
+
+- Send a slow echo request, then press Done on the processing view. Completion must open the full reader automatically, without opening a notification or Briefing widget.
+- Let the processing screen time out instead: completion still opens the reader with a fresh 10-second inactivity window.
+- With a long reply, swipe down/up through all pages. Right must still select Reply; Done stays the default action. Previous/Next remain available.
+- Complete another agent's task while dictating a reply: show the queued response after capture ends, without cutting off speech.
+- Complete two tasks together: the second reader opens after Done/timeout on the first. Cards keep both results for later.
