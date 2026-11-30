@@ -24,6 +24,7 @@ class BridgeService:Service() {
     private var visor:Visor?=null
     private var listening:Job?=null
     private var connection:Job?=null
+    private var configured:Triple<String,String,Map<String,String>>?=null
     private var inputs:Job?=null
     private val displayLock=Mutex()
     private val display=DisplaySession(scope){closeDisplay()}
@@ -49,6 +50,10 @@ class BridgeService:Service() {
         scope.launch { while (isActive) { poll(); delay(1500) } }
     }
     private fun reconnect() {
+        val desired=Triple(store.url,store.token,store.aliases)
+        // Opening the phone UI or refreshing unchanged agents must not interrupt a reply.
+        if(connection?.isActive==true && configured==desired)return
+        configured=desired
         val previous=connection
         connection=scope.launch {
             previous?.cancelAndJoin()
@@ -62,7 +67,7 @@ class BridgeService:Service() {
                 Live.status.value=if(store.aliases.isEmpty())"Connected • no agents selected" else "Connected • microphone off"
                 getSystemService(NotificationManager::class.java).notify(1,notification("connection","OpenBot Glasses","Ready for agent-name requests"))
                 supervisorScope {
-                    if(store.aliases.isNotEmpty()) launch { feed { v.voice.requests(store.aliases.keys.toList()).collect { request -> scope.launch { guarded { handleVoice(request) } } } } }
+                    if(desired.third.isNotEmpty()) launch { feed { v.voice.requests(desired.third.keys.toList()).collect { request -> scope.launch { guarded { handleVoice(request) } } } } }
                     launch { feed { v.display.layout.clicks.collect { event ->
                         display.take(event.id)?.let { action -> scope.launch { displayAction { action() } } }
                     } } }
