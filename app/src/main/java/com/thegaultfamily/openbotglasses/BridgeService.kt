@@ -31,6 +31,8 @@ class BridgeService:Service() {
     private var shown:String?=null
     private var page=0
     private var pageCount=1
+    private var readerContent=""
+    private var readerChunks=listOf("")
     private var reader=false
     private var responseOnScreen:String?=null
     private val pendingResponses=ArrayDeque<Task>()
@@ -296,7 +298,8 @@ class BridgeService:Service() {
         if(shown!=task.id) page=0
         shown=task.id; reader=true; actions.clear(); screen++
         val content=task.answer.ifBlank{task.error.ifBlank{if(task.active)"${task.status.replaceFirstChar{it.uppercase()}}… You can close this screen while the agent works." else "No text response returned."}}
-        val chunks=content.chunked(650).ifEmpty{listOf("")}; pageCount=chunks.size; page=page.coerceIn(0,chunks.lastIndex)
+        if(content!=readerContent){readerChunks=MessagePages.split(content);readerContent=content}
+        val chunks=readerChunks; pageCount=chunks.size; page=page.coerceIn(0,chunks.lastIndex)
         val generation=screen
         fun action(label:String, work:suspend()->Unit):Pair<String,String> {
             val id="$generation-${actions.size}"; actions[id]={if(display.visible && display.revision==visit && shown==task.id)work()}; return id to label
@@ -313,7 +316,7 @@ class BridgeService:Service() {
         val done=action("Done"){closeDisplay()}
         render(Layout {
             padding=20; gap=10
-            text(task.name){style=LayoutStyle.HEADING}
+            text(task.name){style=LayoutStyle.HEADING;maxLines=1}
             text(if(chunks.size>1)"${page+1}/${chunks.size} • swipe up/down" else task.status){style=LayoutStyle.META}
             text(chunks[page])
             if(request!=null)text("${task.name} has a pending question.")
