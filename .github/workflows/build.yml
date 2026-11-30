@@ -1,0 +1,36 @@
+name: Build preview APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: android-actions/setup-android@v3
+      - name: Install SDK
+        run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
+      - name: Test host transport
+        run: node --test host/server.test.mjs
+      - name: Build and check Android
+        run: chmod +x gradlew && ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon
+      - name: Package host
+        run: tar -czf openbot-glasses-host.tar.gz host docs README.md LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openbot-glasses-preview
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            openbot-glasses-host.tar.gz
+            app/build/reports/lint-results-debug.html
+            app/build/reports/tests/testDebugUnitTest/

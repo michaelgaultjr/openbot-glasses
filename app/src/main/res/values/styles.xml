@@ -1,0 +1,7 @@
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item><item name="android:colorAccent">#7DE2C3</item>
+        <item name="android:windowLightStatusBar">false</item><item name="android:windowBackground">#101820</item>
+    </style>
+    <string-array name="voice_phrases"><item>Home Machine</item><item>Information Machine</item><item>OpenBot</item></string-array>
+</resources>
