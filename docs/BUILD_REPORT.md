@@ -1,4 +1,14 @@
-# Preview build report — November 30, 2026
+# 0.1.1 preview
+
+Version code 2 adds default-focused Done/Reply actions, resilient click callbacks, a 10-second input-driven display timeout, immediate native voice handoff, and automatic agent selection/save/reconnect.
+
+The GitHub Actions build runs APK assembly, Android unit tests (routing, selection, display lifecycle and layout), Android lint, and host integration tests. Its artifact includes the APK and test/lint reports. See the [build history](https://github.com/michaelgaultjr/openbot-glasses/actions).
+
+Device-specific acceptance remains necessary: native button focus/gesture delivery and assistant microphone shutdown depend on Visor and glasses firmware. See DEVICE_TESTS.md.
+
+---
+
+# 0.1.0 build report — November 30, 2026 (historical)
 
 - APK: `openbot-glasses-0.1.0-preview.apk`
 - Package: `com.thegaultfamily.openbotglasses`

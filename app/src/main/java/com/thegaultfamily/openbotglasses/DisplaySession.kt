@@ -1,6 +1,7 @@
 package com.thegaultfamily.openbotglasses
 
 import com.macedonga.visor.kit.protocol.LayoutBox
+import com.macedonga.visor.kit.protocol.LayoutEnd
 import kotlinx.coroutines.*
 
 /** A display visit survives redraws, but never a dismissal. Only wearer input extends it. */
@@ -29,6 +30,10 @@ internal class DisplaySession(private val scope: CoroutineScope, private val onT
         current = current - id; pending = pending - id
         touch()
         return action
+    }
+    fun externallyClosed(showing: Boolean, reason: LayoutEnd?): Boolean {
+        // Initial state snapshots and echoes of our own close must not erase a newer visit.
+        return !showing && reason != null && reason != LayoutEnd.CLOSED
     }
     fun hide() {
         visible = false; revision++; timer?.cancel(); timer = null

@@ -38,6 +38,16 @@ class DisplaySessionTest {
         assertNull(display.take("new-reply")) // duplicate delivery does not submit twice
         display.hide()
     }
+    @Test fun initialSnapshotAndOurCloseEchoCannotEraseButtons()=runTest {
+        val display=DisplaySession(this){}
+        val visit=display.open();display.stage(mapOf("done" to {}));display.commit(visit)
+        assertFalse(display.externallyClosed(false,null))
+        assertFalse(display.externallyClosed(false,LayoutEnd.CLOSED))
+        assertNotNull(display.take("done"))
+        assertTrue(display.externallyClosed(false,LayoutEnd.BACK))
+        assertTrue(display.externallyClosed(false,LayoutEnd.REPLACED))
+        display.hide()
+    }
     @Test fun lateRenderCannotReviveDismissedActions()=runTest {
         val display=DisplaySession(this){}
         val visit=display.open();display.stage(mapOf("reply" to {}))

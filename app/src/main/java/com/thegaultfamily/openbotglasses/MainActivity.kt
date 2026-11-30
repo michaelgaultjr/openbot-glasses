@@ -159,7 +159,7 @@ class MainActivity:ComponentActivity() {
     private suspend fun ensureConnection() {
         require(Visor.isInstalled(this)){"Install or update Visor before connecting."}
         if(applyingPermission)return
-        val v=withTimeout(12000){Visor.connect(this)}
+        val v=withTimeout(12000){Visor.connect(this@MainActivity)}
         val granted=try{v.scopes().containsAll(required)}finally{v.close()}
         if(granted)startBridge()
         else {

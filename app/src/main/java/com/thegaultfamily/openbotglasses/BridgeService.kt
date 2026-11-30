@@ -70,7 +70,7 @@ class BridgeService:Service() {
                     launch { feed { v.display.layout.state.collect {
                         // The subscription starts with showing=false, even while show() is opening.
                         // Only an actual close/back/replacement invalidates this visit and its callbacks.
-                        if(!it.showing && it.reason!=null) forgetDisplay()
+                        if(display.externallyClosed(it.showing,it.reason)) forgetDisplay()
                     } } }
                     awaitCancellation()
                 }
@@ -184,8 +184,9 @@ class BridgeService:Service() {
         require(tasks.none{it.agent==agent && it.active}){"This agent already has a request in progress."}
         require(store.aliases.containsValue(agent)){"This agent is not enabled. Select it in the app first."}
         stopListening()
+        require(tasks.none{it.agent==agent && it.active}){"This agent already has a request in progress."}
         val task=Task(store.newId(),agent,store.name(agent),text.trim()); tasks.add(task); store.save(tasks)
-        if(visor!=null) guarded{show(task)}
+        if(visor!=null) scope.launch{guarded{show(task)}}
         send(task)
         if(shown==task.id && display.visible) guarded{show(task)}
     }
@@ -292,7 +293,10 @@ class BridgeService:Service() {
         require((0 until fresh.length()).any{fresh.getJSONObject(it).getString("requestId")==request.getString("requestId")}){"This question expired. Reopen the response."}
         val questions=request.getJSONArray("questions"); val q=questions.getJSONObject(index)
         actions.clear(); screen++; val generation=screen
+        var answered=false
         suspend fun answer(value:String) {
+            if(answered || !display.visible || display.revision!=visit)return
+            answered=true
             answers.put(q.getString("id"),JSONArray().put(value))
             if(index+1<questions.length()) question(task,request,index+1,answers)
             else {
@@ -307,7 +311,7 @@ class BridgeService:Service() {
             val label=options.getJSONObject(i).getString("label"); val id="$generation-choice-$i"
             actions[id]={if(display.visible && display.revision==visit){actions.clear();answer(label)}}; buttons+=id to label.take(70)
         }
-        val reply="$generation-reply"; actions[reply]={if(display.visible && display.revision==visit)listen(task,q){answer(it)}}
+        val reply="$generation-reply"; actions[reply]={if(!answered && display.visible && display.revision==visit)listen(task,q){answer(it)}}
         val done="$generation-done";actions[done]={closeDisplay()}
         render(Layout {
             padding=20; gap=10; text("${task.name} • question ${index+1}/${questions.length()}"){style=LayoutStyle.HEADING}
