@@ -1,3 +1,11 @@
+# 0.1.3 preview
+
+Version code 4 removes the initial processing layout, announces accepted dispatch, adds native icon actions with focus-only labels, and handles left/right/Select navigation explicitly. Done releases the display lease before the input lease so Visor can end the toolkit session promptly. Automatic response popups and the 20-second inactivity timer remain.
+
+The optional OpenBot agent image is not available through its Local Scripts API.
+
+---
+
 # 0.1.2 preview
 
 Version code 3 opens completed responses automatically in the Display reader, starts a fresh 20-second inactivity timer, and adds vertical gesture paging while preserving the Done/Reply action row. Results queue during a reply capture or while another result is being read. Briefing cards remain as history.

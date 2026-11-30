@@ -3,6 +3,7 @@ package com.thegaultfamily.openbotglasses
 import com.macedonga.visor.kit.protocol.LayoutBox
 import com.macedonga.visor.kit.protocol.LayoutEnd
 import com.macedonga.visor.kit.protocol.InputAction
+import com.macedonga.visor.kit.protocol.LayoutIconName
 import kotlinx.coroutines.*
 
 /** A display visit survives redraws, but never a dismissal. Only wearer input extends it. */
@@ -32,6 +33,7 @@ internal class DisplaySession(private val scope: CoroutineScope, private val onT
         if (visible && revision == visit) { current = pending; pending = emptyMap() }
     }
     fun rollback() { pending = emptyMap() }
+    fun hasAction(id:String):Boolean = id in pending || id in current
     fun take(id: String): (suspend () -> Unit)? {
         val action = pending[id] ?: current[id] ?: return null
         current = current - id; pending = pending - id
@@ -50,8 +52,8 @@ internal class DisplaySession(private val scope: CoroutineScope, private val onT
 
 internal fun LayoutBox.responseActions(done: String, reply: String? = null) {
     buttons {
-        button(done, "Done") { primary = true }
-        if (reply != null) button(reply, "Reply")
+        button(done, "Done") { primary = true; icon = LayoutIconName.CHECKMARK }
+        if (reply != null) button(reply, "Reply") { icon = LayoutIconName.ARROW_U_LEFT }
     }
 }
 

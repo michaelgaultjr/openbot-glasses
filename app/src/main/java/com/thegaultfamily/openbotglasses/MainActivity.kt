@@ -83,7 +83,7 @@ class MainActivity:ComponentActivity() {
             } }
         }
         visorCard.addView(connectionToggle)
-        visorCard.addView(label("Say “Hey Meta, Home Machine please turn on the car.” Replies pop up automatically. Swipe up/down through long answers; swipe right to Reply. Done closes the Display. The view closes after 20 seconds without input.",14,dim))
+        visorCard.addView(label("Say “Hey Meta, Home Machine please turn on the car.” A short spoken receipt confirms dispatch. Replies pop up automatically. Swipe up/down through long answers; swipe right to Reply. Done closes the Display. The view closes after 20 seconds without input.",14,dim))
         visorCard.addView(Switch(this).apply {
             text="Speak completed answers";setTextColor(Color.WHITE);isChecked=store.speak
             setOnCheckedChangeListener{_,value->store.speak=value}
@@ -100,7 +100,7 @@ class MainActivity:ComponentActivity() {
         val history=card(root,"Requests & responses")
         history.addView(label("Requests use each agent’s main conversation. Follow-ups stay with that agent. Approvals and private questions must be reviewed in OpenBot.",13,dim))
         taskBox=column();history.addView(taskBox)
-        root.addView(label("Preview 0.1.2 • Visor VDK 0.1.2",12,dim))
+        root.addView(label("Preview 0.1.3 • Visor VDK 0.1.2",12,dim))
         renderAgents();renderTasks()
         fun hostChanged(){
             hostSave?.cancel()

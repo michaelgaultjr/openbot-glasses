@@ -27,6 +27,8 @@ class BridgeService:Service() {
     private var configured:Triple<String,String,Map<String,String>>?=null
     private var inputs:Job?=null
     private val displayLock=Mutex()
+    private val navigation=DisplayNavigation()
+    private val activationGate=DisplayActivationGate()
     private val display=DisplaySession(scope){closeDisplay()}
     private var shown:String?=null
     private var page=0
@@ -75,7 +77,7 @@ class BridgeService:Service() {
                 supervisorScope {
                     if(desired.third.isNotEmpty()) launch { feed { v.voice.requests(desired.third.keys.toList()).collect { request -> scope.launch { guarded { handleVoice(request) } } } } }
                     launch { feed { v.display.layout.clicks.collect { event ->
-                        display.take(event.id)?.let { action -> scope.launch { displayAction { action() } } }
+                        activate(event.id,event.time)
                     } } }
                     launch { feed { v.display.cards.clicks.collect { event -> tasks.find{it.id==event.card}?.let{task -> scope.launch{displayAction{show(task)}}} } } }
                     launch { feed { v.display.layout.state.collect {
@@ -98,7 +100,7 @@ class BridgeService:Service() {
         }
     }
     private fun forgetDisplay() {
-        display.hide(); listening?.cancel(); inputs?.cancel(); inputs=null
+        display.hide(); navigation.clear(); listening?.cancel(); inputs?.cancel(); inputs=null
         shown=null; reader=false; responseOnScreen=null; actions.clear()
     }
     private suspend fun stopListening() {
@@ -107,9 +109,45 @@ class BridgeService:Service() {
         Live.status.value="Connected • microphone off"
     }
     private suspend fun closeDisplay() {
+        // Keep the input lease until layout.close has released the display lease. The last input
+        // unsubscribe then ends the toolkit session immediately, instead of leaving its blank UI open.
+        val heldInputs=inputs; inputs=null
         forgetDisplay()
-        stopListening()
-        displayLock.withLock { visor?.let { v -> guarded { withTimeout(3000){v.display.layout.close()} } } }
+        try {
+            stopListening()
+            displayLock.withLock { visor?.let { v -> guarded { withTimeout(3000){v.display.layout.close()} } } }
+        } finally {heldInputs?.cancelAndJoin()}
+    }
+    private fun activate(id:String,time:Long) {
+        if(!display.visible || !display.hasAction(id) || !activationGate.accept(time))return
+        display.take(id)?.let { action -> scope.launch { displayAction { action() } } }
+    }
+    private suspend fun handleInput(input:GlassesInput) {
+        if(!display.visible)return
+        display.touch()
+        when(input.action) {
+            InputAction.SELECT,InputAction.TAP -> {
+                val id=displayLock.withLock{navigation.selected}
+                if(id!=null)activate(id,input.time)
+            }
+            InputAction.BACK -> scope.launch{closeDisplay()}
+            InputAction.NAV_LEFT,InputAction.NAV_RIGHT,InputAction.SWIPE_FORWARD,InputAction.SWIPE_BACKWARD -> {
+                val direction=if(input.action==InputAction.NAV_RIGHT || input.action==InputAction.SWIPE_FORWARD)1 else -1
+                moveFocus(direction)
+            }
+            InputAction.NAV_UP,InputAction.NAV_DOWN -> {
+                if(reader && listening?.isActive!=true) {
+                    val next=readerPage(page,pageCount,input.action)
+                    if(next!=page)tasks.find{it.id==shown}?.let{task -> page=next;displayAction{show(task)}}
+                } else moveFocus(if(input.action==InputAction.NAV_DOWN)1 else -1)
+            }
+        }
+    }
+    private suspend fun moveFocus(direction:Int) {
+        displayLock.withLock {
+            if(!display.visible)return
+            navigation.move(direction)?.let{visor?.display?.layout?.show(it)}
+        }
     }
     private suspend fun render(layout:Layout, callbacks:Map<String,suspend()->Unit>, visit:Long) {
         displayLock.withLock {
@@ -117,18 +155,10 @@ class BridgeService:Service() {
             val v=visor ?: error("Connect to Visor first.")
             display.stage(callbacks)
             try {
-                v.display.layout.show(layout)
+                v.display.layout.show(navigation.install(layout))
                 display.commit(visit)
                 if(display.visible && inputs?.isActive!=true) inputs=scope.launch {
-                    guarded { v.glasses.inputs.collect { input ->
-                        display.touch()
-                        if(reader && listening?.isActive!=true) {
-                            val next=readerPage(page,pageCount,input.action)
-                            if(next!=page) tasks.find{it.id==shown}?.let { task ->
-                                page=next;displayAction{show(task)}
-                            }
-                        }
-                    } }
+                    guarded { v.glasses.inputs.collect { handleInput(it) } }
                 }
             } catch(e:Exception){display.rollback();throw e}
         }
@@ -206,9 +236,8 @@ class BridgeService:Service() {
         stopListening()
         require(tasks.none{it.agent==agent && it.active}){"This agent already has a request in progress."}
         val task=Task(store.newId(),agent,store.name(agent),text.trim()); tasks.add(task); store.save(tasks)
-        if(visor!=null) scope.launch{guarded{show(task)}}
+        if(display.visible)closeDisplay()
         send(task)
-        if(shown==task.id && display.visible) guarded{show(task)}
     }
     private suspend fun send(task:Task) {
         stopListening()
@@ -225,6 +254,12 @@ class BridgeService:Service() {
             task.error=e.message ?: "Delivery could not be confirmed. Retry from the phone with the same key."
         }
         store.save(tasks)
+        val receipt=when {
+            task.delivery.isNotBlank() -> "Sent to ${task.name}."
+            task.status=="unconfirmed" -> "I couldn't confirm delivery. Check OpenBot Glasses on your phone."
+            else -> "The request wasn't sent. Check OpenBot Glasses on your phone."
+        }
+        scope.launch{guarded{speech.withLock{visor?.voice?.speak(receipt.take(500))}}}
     }
     private suspend fun poll() {
         for(task in tasks.toList().filter{(it.active || !it.announced) && it.delivery.isNotBlank()}) {

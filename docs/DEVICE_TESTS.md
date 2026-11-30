@@ -46,3 +46,14 @@ The VDK acknowledges voice.reply before the native assistant finishes its own ha
 - With a long reply, swipe down/up through all pages. Right must still select Reply; Done stays the default action. Previous/Next remain available.
 - Complete another agent's task while dictating a reply: show the queued response after capture ends, without cutting off speech.
 - Complete two tasks together: the second reader opens after Done/timeout on the first. Cards keep both results for later.
+
+## 0.1.3 input and acknowledgment checks
+
+- Send a named request: no processing layout opens. “Sent to [agent]” is spoken only after the host returns a delivery ID.
+- Fail the send / disconnect after a POST: no false success acknowledgment and no processing screen.
+- On the response, Done has a checkmark; Reply has a return arrow. Only the selected action's label is visible.
+- Swipe right once: Reply expands and highlights. Select/tap starts capture exactly once. Swipe left returns to Done.
+- Select Done: the layout closes, followed by the input subscription, releasing the toolkit session without its 5-second blank-screen grace period.
+- A Select plus native-click report from one tap must not activate the next screen's Done button.
+- Up/down still pages response text; question choices remain reachable by navigation.
+- A captured follow-up closes the listening view, acknowledges accepted dispatch, and opens only the eventual response.
