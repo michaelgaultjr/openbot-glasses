@@ -34,6 +34,12 @@ class Store(context:Context) {
     var enabled:Boolean get()=prefs.getBoolean("enabled",false); set(value){prefs.edit().putBoolean("enabled",value).apply()}
     var speak:Boolean get()=prefs.getBoolean("speak",true); set(value){prefs.edit().putBoolean("speak",value).apply()}
     var agents:JSONArray get()=JSONArray(prefs.getString("agents","[]")); set(value){prefs.edit().putString("agents",value.toString()).apply()}
+    var disabledAgents:Set<String>
+        get()=prefs.getStringSet("disabledAgents",emptySet())!!.toSet()
+        set(value){prefs.edit().putStringSet("disabledAgents",value.toSet()).apply()}
+    var voiceNames:Map<String,String>
+        get() { val j=JSONObject(prefs.getString("voiceNames",null) ?: "{}"); return j.keys().asSequence().associateWith{j.getString(it)} }
+        set(value){prefs.edit().putString("voiceNames",JSONObject(value).toString()).apply()}
     var aliases:Map<String,String>
         get() { val j=JSONObject(prefs.getString("aliases","{}") ?: "{}"); return j.keys().asSequence().associateWith{j.getString(it)} }
         set(value){prefs.edit().putString("aliases",JSONObject(value).toString()).apply()}

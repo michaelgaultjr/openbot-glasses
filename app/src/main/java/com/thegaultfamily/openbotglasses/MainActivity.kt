@@ -9,6 +9,8 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
 import android.widget.*
 import androidx.activity.ComponentActivity
@@ -29,12 +31,26 @@ class MainActivity:ComponentActivity() {
     private lateinit var taskBox:LinearLayout
     private lateinit var agentSpinner:Spinner
     private val aliases=mutableMapOf<String,EditText>()
+    private val checks=mutableMapOf<String,CheckBox>()
+    private var selectionSave:Job?=null
+    private var hostSave:Job?=null
+    private var refreshJob:Job?=null
+    private var spinnerIds=emptyList<String>()
+    private lateinit var agentHint:TextView
+    private lateinit var connectionToggle:Switch
+    private var changingToggle=false
+    private var applyingPermission=false
+    private var rendering=false
     private val mint=Color.rgb(125,226,195)
     private val ink=Color.rgb(16,24,32)
     private val dim=Color.rgb(162,177,191)
-    private val required=setOf(Scope.VOICE,Scope.DISPLAY,Scope.MICROPHONE,Scope.NOTIFY)
+    private val required=VISOR_SCOPES
     private val permissions=registerForActivityResult(RequestScopes()){held ->
-        if(held.containsAll(required)) startBridge() else message("Visor access was not granted. Use Grant Visor access to try again.")
+        applyingPermission=false
+        if(held.containsAll(required)) startBridge() else {
+            store.enabled=false;updateToggle(false)
+            message("Visor access is needed. Turn the glasses connection on to allow it.")
+        }
     }
     private val notificationPermission=registerForActivityResult(ActivityResultContracts.RequestPermission()){}
     override fun onCreate(savedInstanceState:Bundle?) {
@@ -48,72 +64,147 @@ class MainActivity:ComponentActivity() {
         root.addView(label("Your agents.\nOne request away.",30,Color.WHITE,true))
         root.addView(label("Name an agent. Send a task. Read or reply on your Display.",15,dim))
         status=label(Live.status.value,14,mint);root.addView(status)
-        val setup=card(root,"01  Connect your OpenBot host")
+        val setup=card(root,"OpenBot host")
         setup.addView(label("Run the included host service on the computer running OpenBot. Enter its address and pairing token below.",14,dim))
         url=input("Host URL",store.url);setup.addView(url)
         token=input("Bridge token",store.token,true);setup.addView(token)
-        setup.addView(button("Save & find agents"){work {
-            saveConnection(); val agents=Api(store).agents();store.agents=agents
-            val existing=store.aliases.toMutableMap()
-            for(i in 0 until agents.length()){val a=agents.getJSONObject(i);if(!existing.containsValue(a.getString("id"))) existing[a.getString("name")]=a.getString("id")}
-            val ids=(0 until agents.length()).map{agents.getJSONObject(it).getString("id")}.toSet()
-            store.aliases=existing.filterValues{it in ids};renderAgents()
-            message("Found ${agents.length()} agents. Save aliases, then connect Visor.")
-        }})
-        val agentCard=card(root,"02  Choose your voice names")
-        agentCard.addView(label("Say “Hey Meta, Home Machine please turn on the car.” Separate alternate names with commas. Custom names work while the connection is running.",14,dim))
+        setup.addView(label("Connection details save automatically. Agents refresh when the address or token changes.",13,dim))
+        setup.addView(button("Refresh agents"){refreshAgents()})
+        val agentCard=card(root,"Agents on your glasses")
+        agentHint=label("Check an agent to make it available by voice. Changes save and reconnect automatically.",14,dim)
+        agentCard.addView(agentHint)
         aliasBox=column();agentCard.addView(aliasBox)
-        agentCard.addView(button("Save voice names"){work{saveAliases();message("Voice names saved. Reconnect Visor to activate changes.")}})
-        val visorCard=card(root,"03  Connect your glasses")
-        visorCard.addView(label("Visor handles the wake phrase and glasses connection. Reply listens for one utterance, for at most 12 seconds. Done closes the view while work continues.",14,dim))
-        val spoken=Switch(this).apply{text="Speak completed answers";setTextColor(Color.WHITE);isChecked=store.speak;setOnCheckedChangeListener{_,value->store.speak=value}}
-        visorCard.addView(spoken)
-        visorCard.addView(button("Grant Visor access & connect") {
-            work {
-                saveConnection(); saveAliases()
-                require(store.aliases.isNotEmpty()){ "Find agents and save at least one voice name first." }
-                require(Visor.isInstalled(this@MainActivity)){ "Install or update Visor before connecting." }
-                if(Build.VERSION.SDK_INT>=33)notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                permissions.launch(required)
-            }
+        val visorCard=card(root,"Glasses")
+        connectionToggle=Switch(this).apply {
+            text="Glasses connection";setTextColor(Color.WHITE);isChecked=store.enabled
+            setOnCheckedChangeListener { _,checked -> if(!changingToggle) {
+                if(checked)work{saveConnection();saveAliases();ensureConnection()}
+                else {store.enabled=false;stopService(Intent(this@MainActivity,BridgeService::class.java));Live.status.value="Connection paused"}
+            } }
+        }
+        visorCard.addView(connectionToggle)
+        visorCard.addView(label("Say “Hey Meta, Home Machine please turn on the car.” Done closes the Display; swipe right to Reply. The view closes after 10 seconds without input.",14,dim))
+        visorCard.addView(Switch(this).apply {
+            text="Speak completed answers";setTextColor(Color.WHITE);isChecked=store.speak
+            setOnCheckedChangeListener{_,value->store.speak=value}
         })
-        visorCard.addView(button("Stop connection"){store.enabled=false;stopService(Intent(this,BridgeService::class.java))})
         val quick=card(root,"Try a request")
         agentSpinner=Spinner(this);quick.addView(agentSpinner)
         val request=input("What should the agent do?","");quick.addView(request)
         quick.addView(button("Send request"){work {
-            val a=store.agents;require(a.length()>0){"Find agents first."};require(request.text.isNotBlank()){"Enter a request."}
+            saveAliases();require(spinnerIds.isNotEmpty()){ "Select an agent first." };require(request.text.isNotBlank()){"Enter a request."}
             saveConnection(); if(!store.enabled)startBridge()
-            command("send").putExtra("agent",a.getJSONObject(agentSpinner.selectedItemPosition).getString("id")).putExtra("text",request.text.toString()).also{startForegroundService(it)}
+            command("send").putExtra("agent",spinnerIds[agentSpinner.selectedItemPosition]).putExtra("text",request.text.toString()).also{startForegroundService(it)}
             request.setText("")
         }})
         val history=card(root,"Requests & responses")
         history.addView(label("Requests use each agent’s main conversation. Follow-ups stay with that agent. Approvals and private questions must be reviewed in OpenBot.",13,dim))
         taskBox=column();history.addView(taskBox)
-        root.addView(label("Preview 0.1.0 • Visor VDK 0.1.2\nGlasses and firmware compatibility still require device testing.",12,dim))
+        root.addView(label("Preview 0.1.1 • Visor VDK 0.1.2",12,dim))
         renderAgents();renderTasks()
+        fun hostChanged(){
+            hostSave?.cancel()
+            hostSave=lifecycleScope.launch {
+                delay(1000)
+                try { saveConnection();refreshAgents() }
+                catch(e:Exception){if(e is CancellationException)throw e;status.text=e.message}
+            }
+        }
+        url.afterChange{hostChanged()};token.afterChange{hostChanged()}
+        if(store.enabled)work{ensureConnection();refreshAgents()}
         lifecycleScope.launch {Live.status.collect{status.text=it}}
         lifecycleScope.launch {Live.revision.collect{renderTasks()}}
     }
     private fun saveConnection(){Api.validateUrl(url.text.toString().trim());require(token.text.toString().trim().length>=32){"Enter the token generated by the host installer."};store.url=url.text.toString();store.token=token.text.toString()}
     private fun saveAliases(){
-        val result=mutableMapOf<String,String>(); val normalized=mutableSetOf<String>()
-        aliases.forEach{(agent,field)->field.text.toString().split(',').map{it.trim()}.filter{it.isNotEmpty()}.forEach{alias->
-            require(alias.length in 2..60 && alias.all{it.isLetterOrDigit() || it==' '}){"Use 2–60 letters, numbers, or spaces for voice names."}
-            require(normalized.add(alias.lowercase())){"Voice names must be unique."};result[alias]=agent
-        }}
-        store.aliases=result
+        val names=aliases.mapValues{it.value.text.toString()}
+        val disabled=store.disabledAgents.toMutableSet()
+        checks.forEach{(id,check)->if(check.isChecked)disabled.remove(id)else disabled.add(id)}
+        val active=AgentChoices.aliases(names,disabled)
+        store.voiceNames=store.voiceNames+names
+        store.disabledAgents=disabled
+        store.aliases=active
+        renderSpinner()
     }
-    private fun startBridge(){store.enabled=true;startForegroundService(Intent(this,BridgeService::class.java));message("Connection starting. Use Stop, then Connect to refresh changed settings.")}
+    private fun selectionChanged() {
+        if(rendering)return
+        // Persist valid changes now; only the connection update is debounced.
+        selectionSave?.cancel()
+        try {saveAliases();agentHint.text="Saved • updating connection…"}
+        catch(e:Exception){agentHint.text=e.message;return}
+        selectionSave=lifecycleScope.launch {
+            delay(800)
+            try {
+                if(store.enabled)ensureConnection()
+                agentHint.text="${checks.values.count{it.isChecked}} agents available • changes saved"
+            } catch(e:Exception){if(e is CancellationException)throw e;agentHint.text=e.message}
+        }
+    }
+    private fun refreshAgents() {
+        refreshJob?.cancel()
+        refreshJob=lifecycleScope.launch {
+            try {
+                saveConnection()
+                status.text="Finding agents…"
+                val firstSetup=store.agents.length()==0
+                val agents=Api(store).agents()
+                store.agents=agents
+                renderAgents();saveAliases()
+                agentHint.text="${agents.length()} agents found. Check the ones you want on your glasses."
+                if(store.enabled || (firstSetup && agents.length()>0))ensureConnection()
+                else status.text="Agents refreshed • connection paused"
+            } catch(e:Exception){if(e is CancellationException)throw e;message(e.message ?: "Could not refresh agents")}
+        }
+    }
+    private suspend fun ensureConnection() {
+        require(Visor.isInstalled(this)){"Install or update Visor before connecting."}
+        if(applyingPermission)return
+        val v=withTimeout(12000){Visor.connect(this)}
+        val granted=try{v.scopes().containsAll(required)}finally{v.close()}
+        if(granted)startBridge()
+        else {
+            applyingPermission=true
+            permissions.launch(required)
+        }
+    }
+    private fun updateToggle(value:Boolean) {changingToggle=true;connectionToggle.isChecked=value;changingToggle=false}
+    private fun startBridge(){
+        store.enabled=true;updateToggle(true)
+        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        startForegroundService(command("configure"))
+    }
     private fun command(action:String)=Intent(this,BridgeService::class.java).setAction(action)
     private fun renderAgents(){
-        aliasBox.removeAllViews();aliases.clear();val a=store.agents
-        if(a.length()==0)aliasBox.addView(label("No agents yet. Enable Local scripts in each OpenBot agent’s Permissions, then find agents.",14,dim))
-        for(i in 0 until a.length()){val agent=a.getJSONObject(i);val id=agent.getString("id");aliasBox.addView(label(agent.getString("name"),15,Color.WHITE,true))
-            val field=input("Voice names, comma separated",store.aliases.filterValues{it==id}.keys.joinToString(", "));aliases[id]=field;aliasBox.addView(field)
+        rendering=true
+        aliasBox.removeAllViews();aliases.clear();checks.clear();val a=store.agents
+        if(a.length()==0)aliasBox.addView(label("No agents found. Enable Local scripts in each OpenBot agent’s Permissions, then refresh.",14,dim))
+        for(i in 0 until a.length()){
+            val agent=a.getJSONObject(i);val id=agent.getString("id");val name=agent.getString("name")
+            val saved=store.voiceNames[id] ?: store.aliases.filterValues{it==id}.keys.joinToString(", ").ifBlank{name}
+            val field=input("Voice names, separated by commas",saved)
+            val check=CheckBox(this).apply {text=name;setTextColor(Color.WHITE);textSize=17f;isChecked=id !in store.disabledAgents}
+            field.visibility=if(check.isChecked)View.VISIBLE else View.GONE
+            checks[id]=check;aliases[id]=field;aliasBox.addView(check);aliasBox.addView(field)
+            check.setOnCheckedChangeListener { _,value -> field.visibility=if(value)View.VISIBLE else View.GONE;selectionChanged() }
+            field.afterChange{selectionChanged()}
         }
-        if(::agentSpinner.isInitialized){agentSpinner.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,(0 until a.length()).map{a.getJSONObject(it).getString("name")})}
+        rendering=false;renderSpinner()
     }
+    private fun renderSpinner(){
+        if(!::agentSpinner.isInitialized)return
+        val selected=spinnerIds.getOrNull(agentSpinner.selectedItemPosition)
+        val a=store.agents
+        val agents=(0 until a.length()).map{a.getJSONObject(it)}.filter{checks[it.getString("id")]?.isChecked==true}
+        spinnerIds=agents.map{it.getString("id")}
+        agentSpinner.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,agents.map{it.getString("name")})
+        spinnerIds.indexOf(selected).takeIf{it>=0}?.let{agentSpinner.setSelection(it)}
+    }
+    private fun EditText.afterChange(action:()->Unit){addTextChangedListener(object:TextWatcher {
+        override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+        override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){}
+        override fun afterTextChanged(s:Editable?){action()}
+    })}
     private fun renderTasks(){
         if(!::taskBox.isInitialized)return
         taskBox.removeAllViews();val tasks=store.tasks().asReversed()
@@ -125,7 +216,7 @@ class MainActivity:ComponentActivity() {
             if(task.error.isNotBlank())taskBox.addView(label(task.error,14,Color.rgb(255,185,135)))
             taskBox.addView(button("Open on Display"){startForegroundService(command("show").putExtra("id",task.id))})
             if(task.status=="unconfirmed")taskBox.addView(button("Retry same request"){startForegroundService(command("retry").putExtra("id",task.id))})
-            if(!task.active && tasks.firstOrNull{it.agent==task.agent}?.id==task.id)taskBox.addView(button("Follow up with ${task.name}"){
+            if(!task.active && store.aliases.containsValue(task.agent) && tasks.firstOrNull{it.agent==task.agent}?.id==task.id)taskBox.addView(button("Follow up with ${task.name}"){
                 val answer=input("Follow-up","")
                 AlertDialog.Builder(this).setTitle(task.name).setView(answer).setNegativeButton("Cancel",null).setPositiveButton("Send"){_,_->
                     startForegroundService(command("send").putExtra("agent",task.agent).putExtra("text",answer.text.toString()).putExtra("parent",task.id))
@@ -134,7 +225,7 @@ class MainActivity:ComponentActivity() {
             val line=View(this).apply{setBackgroundColor(Color.rgb(48,61,73))};taskBox.addView(line,LinearLayout.LayoutParams(-1,dp(1)).apply{topMargin=dp(14);bottomMargin=dp(14)})
         }
     }
-    private fun work(block:suspend()->Unit){lifecycleScope.launch{try{block()}catch(e:Exception){if(e is CancellationException)throw e;message(e.message ?: "Operation failed")}}}
+    private fun work(block:suspend()->Unit){lifecycleScope.launch{try{block()}catch(e:Exception){if(e is CancellationException)throw e;updateToggle(store.enabled);message(e.message ?: "Operation failed")}}}
     private fun message(text:String){status.text=text;Live.status.value=text;Toast.makeText(this,text,Toast.LENGTH_LONG).show()}
     private fun column()=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
     private fun card(parent:LinearLayout,title:String):LinearLayout {

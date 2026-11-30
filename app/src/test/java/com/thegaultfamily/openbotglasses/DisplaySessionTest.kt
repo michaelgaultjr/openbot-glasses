@@ -1,0 +1,55 @@
+package com.thegaultfamily.openbotglasses
+
+import com.macedonga.visor.kit.protocol.*
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class DisplaySessionTest {
+    @Test fun closesAfterTenSecondsEvenWithBackgroundRedraws()=runTest {
+        var closes=0
+        lateinit var display:DisplaySession
+        display=DisplaySession(this){closes++;display.hide()}
+        val visit=display.open()
+        advanceTimeBy(6000)
+        assertEquals(visit,display.open())
+        display.stage(mapOf("done" to {}));display.commit(visit)
+        advanceTimeBy(3999);runCurrent();assertEquals(0,closes)
+        advanceTimeBy(1);runCurrent();assertEquals(1,closes)
+    }
+    @Test fun gestureRestartsTimeoutAndDismissalCancelsIt()=runTest {
+        var closes=0
+        val display=DisplaySession(this){closes++}
+        display.open();advanceTimeBy(9000);display.touch()
+        advanceTimeBy(9000);runCurrent();assertEquals(0,closes)
+        display.hide();advanceTimeBy(2000);runCurrent();assertEquals(0,closes)
+    }
+    @Test fun bothDisplayedAndIncomingButtonsWorkDuringRender()=runTest {
+        val display=DisplaySession(this){}
+        val visit=display.open();var taps=0
+        display.stage(mapOf("old-done" to {taps++}));display.commit(visit)
+        display.stage(mapOf("new-reply" to {taps+=10}))
+        display.take("old-done")!!.invoke()
+        display.take("new-reply")!!.invoke()
+        display.commit(visit)
+        assertEquals(11,taps)
+        assertNull(display.take("new-reply")) // duplicate delivery does not submit twice
+        display.hide()
+    }
+    @Test fun lateRenderCannotReviveDismissedActions()=runTest {
+        val display=DisplaySession(this){}
+        val visit=display.open();display.stage(mapOf("reply" to {}))
+        display.hide();display.commit(visit)
+        assertFalse(display.visible);assertNull(display.take("reply"))
+    }
+    @Test fun doneHasDefaultFocusAndReplyIsImmediatelyToItsRight() {
+        val layout=Layout{responseActions("done","reply")}
+        val row=layout.root.children.single()
+        assertEquals(LayoutType.BUTTON_GROUP,row.type)
+        assertEquals(listOf("Done","Reply"),row.children.map{it.text})
+        assertEquals(true,row.children[0].primary)
+        assertNotEquals(true,row.children[1].primary)
+    }
+}

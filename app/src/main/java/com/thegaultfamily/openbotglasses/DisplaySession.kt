@@ -1,0 +1,44 @@
+package com.thegaultfamily.openbotglasses
+
+import com.macedonga.visor.kit.protocol.LayoutBox
+import kotlinx.coroutines.*
+
+/** A display visit survives redraws, but never a dismissal. Only wearer input extends it. */
+internal class DisplaySession(private val scope: CoroutineScope, private val onTimeout: suspend () -> Unit) {
+    var visible = false; private set
+    var revision = 0L; private set
+    private var timer: Job? = null
+    private var current = emptyMap<String, suspend () -> Unit>()
+    private var pending = emptyMap<String, suspend () -> Unit>()
+    fun open(): Long {
+        if (!visible) { visible = true; revision++; touch() }
+        return revision
+    }
+    fun touch() {
+        if (!visible) return
+        timer?.cancel()
+        timer = scope.launch { delay(10_000); timer = null; onTimeout() }
+    }
+    fun stage(actions: Map<String, suspend () -> Unit>) { pending = actions.toMap() }
+    fun commit(visit: Long) {
+        if (visible && revision == visit) { current = pending; pending = emptyMap() }
+    }
+    fun rollback() { pending = emptyMap() }
+    fun take(id: String): (suspend () -> Unit)? {
+        val action = pending[id] ?: current[id] ?: return null
+        current = current - id; pending = pending - id
+        touch()
+        return action
+    }
+    fun hide() {
+        visible = false; revision++; timer?.cancel(); timer = null
+        current = emptyMap(); pending = emptyMap()
+    }
+}
+
+internal fun LayoutBox.responseActions(done: String, reply: String? = null) {
+    buttons {
+        button(done, "Done") { primary = true }
+        if (reply != null) button(reply, "Reply")
+    }
+}

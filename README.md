@@ -2,17 +2,17 @@
 
 An Android companion for **Visor + Meta Ray-Ban Display**, routing named voice requests to your OpenBot agents. Independent project; not affiliated with Meta, Visor, or OpenBot.
 
-**Preview 0.1.0.** The app and host service need a real-device acceptance test before everyday use. No changes to Visor or OpenBot are required. This is a task dispatcher, not a replacement conversational model.
+**Preview 0.1.1.** The app and host service need a real-device acceptance test before everyday use. No changes to Visor or OpenBot are required. This is a task dispatcher, not a replacement conversational model.
 
 ## What it does
 
 - “Hey Meta, ask Home Machine to turn on the car.”
 - “Hey Meta, Home Machine please turn on the car.”
-- Visor intercepts the registered name without sending the request through its model. The companion acknowledges immediately with `listen=false`, then sends only the task text to OpenBot.
+- Visor intercepts the registered name without sending the request through its model. The companion immediately returns an empty voice reply with `listen=false` (no acknowledgment TTS delay), then sends only the task text to OpenBot.
 - A foreground connection checks accepted deliveries every 1.5 seconds. Completed responses appear in the phone, on the glasses' Briefing cards, and on the active Display view. Spoken answers can be disabled.
-- **Reply** listens for one completed utterance, for at most 12 seconds. The microphone subscription closes before the network request. **Done** closes the view; work continues.
+- **Done** is focused first in the horizontal action bar; **Reply** is one swipe right. Reply listens for one completed utterance. The display and capture close after 10 seconds without input; swipes, clicks and recognized speech reset the timer. Background polling does not. The microphone subscription closes before the network request. **Done** closes the view; work continues.
 - Reply is available on the most recent task for that agent. Older cards stay readable but cannot silently redirect a follow-up into a newer conversation.
-- Structured OpenBot questions show choices or a Speak answer control. Answers retain the original request and question IDs. Expired questions are rejected.
+- Structured OpenBot questions show choices or a Reply control. Answers retain the original request and question IDs. Expired questions are rejected.
 - Approvals, private questions, and browser takeovers are reviewed in OpenBot. This app does not accept approvals.
 - Retries retain the same message ID. A timeout means “unconfirmed,” not “failed to run.” Retry is offered for 23 hours, within OpenBot's documented 24-hour deduplication window.
 
@@ -55,15 +55,15 @@ python3 host/install.py --bind YOUR_LAN_IP --automation-dir /path/to/OpenBot/aut
 
 ## Install the APK
 
-Install `openbot-glasses-0.1.0-preview.apk` on the Android phone that runs Visor. The preview uses debug signing and requires Android 12 or later.
+Install `openbot-glasses-0.1.1-preview.apk` on the Android phone that runs Visor. The preview uses debug signing and requires Android 12 or later.
 
 1. Enter the host URL, such as `http://10.10.100.100:8787`, and its token.
-2. Tap **Save & find agents**. Give each agent one or more unique voice names. Agent names are filled in initially; alternate names are comma separated.
-3. Tap **Save voice names**, then **Grant Visor access & connect**. Grant voice, Display, microphone, and notification access in Visor, preferably persistent access rather than one-time access.
+2. Agents load automatically after valid connection details are entered. **Refresh agents** checks again. Check or uncheck agents to choose which are accessible. Voice names default to their agent names; alternate names are comma separated.
+3. The first successful setup requests Visor access automatically. Allow voice, Display, microphone, notifications, and **glasses input**. The new input scope lets swipes reset the inactivity timer. Prefer persistent access.
 4. First send a harmless request from the phone: “Reply with the word ready.” Then test the same request from the glasses with the agent name.
 5. Open the result on Display, tap **Reply**, and say “What did I just ask?” Confirm that the microphone closes after the utterance.
 
-Use **Stop connection** to disconnect. After changing aliases or connection settings, stop and reconnect. Android may require allowing background activity for both apps for reliable locked-phone use; verify this on your phone rather than assuming it works.
+Use the **Glasses connection** switch to pause or resume. Valid changes save automatically; agent and alias edits refresh the Visor connection after 800 ms without edits. Unchecked agents stay unchecked across refreshes and retain their custom voice names. An intentionally paused connection stays paused. Android may require allowing background activity for both apps for reliable locked-phone use; verify this on your phone rather than assuming it works.
 
 `Home Machine`, `Information Machine`, and `OpenBot` are declared as cold-launch phrases. Configure those aliases to real agents to use them. Other custom aliases are active while the foreground connection is running. After force-stopping the app, open it and reconnect.
 
