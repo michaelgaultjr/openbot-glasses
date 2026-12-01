@@ -13,6 +13,7 @@ class DisplaySessionTest {
         lateinit var display:DisplaySession
         display=DisplaySession(this){closes++;display.hide()}
         val visit=display.open()
+        display.commit(visit)
         advanceTimeBy(15000)
         assertEquals(visit,display.open())
         display.stage(mapOf("done" to {}));display.commit(visit)
@@ -35,7 +36,7 @@ class DisplaySessionTest {
         advanceTimeBy(1);runCurrent();assertEquals(1,closes)
         display.hide()
     }
-    @Test fun verticalPagingLeavesRightSwipeForReply() {
+    @Test fun verticalPagingDoesNotReactToHorizontalSwipes() {
         assertEquals(1,readerPage(0,3,InputAction.NAV_DOWN))
         assertEquals(0,readerPage(1,3,InputAction.NAV_UP))
         assertEquals(0,readerPage(0,3,InputAction.NAV_UP))
@@ -78,12 +79,22 @@ class DisplaySessionTest {
         display.hide();display.commit(visit)
         assertFalse(display.visible);assertNull(display.take("reply"))
     }
-    @Test fun doneHasDefaultFocusAndReplyIsImmediatelyToItsRight() {
-        val layout=Layout{responseActions("done","reply")}
+    @Test fun coldDisplayStartDoesNotConsumeReadingTime()=runTest {
+        var closes=0
+        val display=DisplaySession(this){closes++}
+        val visit=display.open()
+        advanceTimeBy(6000)
+        display.commit(visit)
+        advanceTimeBy(19999);runCurrent();assertEquals(0,closes)
+        advanceTimeBy(1);runCurrent();assertEquals(1,closes)
+        display.hide()
+    }
+    @Test fun dismissUsesNativeIconActionRow() {
+        val layout=Layout{responseActions("dismiss")}
         val row=layout.root.children.single()
         assertEquals(LayoutType.BUTTON_GROUP,row.type)
-        assertEquals(listOf("Done","Reply"),row.children.map{it.text})
-        assertEquals(true,row.children[0].primary)
-        assertNotEquals(true,row.children[1].primary)
+        assertEquals("Dismiss",row.children.single().text)
+        assertEquals(LayoutIconName.X,row.children.single().icon)
+        assertEquals(true,row.children.single().primary)
     }
 }

@@ -1,3 +1,20 @@
+# 0.1.5 — Dismiss and native wake-word follow-ups
+
+Version code 6 removes the ordinary Reply action and all bridge microphone/transcript capture. Completed messages retain their card and only a default-focused **Dismiss** × action. Explicit agent questions retain option selection through **Answer question**; free-text answers go through OpenBot. Follow-ups to completed requests use a new “Hey Meta” invocation naming the same agent.
+
+Active delivery checks run at 500 ms rather than 1,500 ms between poll passes; pending-question checks are limited to every 3 seconds per task. This reduces bridge detection latency, not the toolkit's cold-start time. The first acknowledged layout starts a fresh 20-second reading window. Timing-only Android logs distinguish VDK reply acceptance and layout acknowledgement. The agent-refresh label now clears even when the connection is unchanged.
+
+Source review: Visor `ae2ae7810019c08f6a214751d39216050104c32f`, VDK `489d5fc11f480fcfb2c8de5bff8916f33ba6462d` (published dependency remains 0.1.2).
+
+- [VDK Voice](https://github.com/macedonga/visor-kit/blob/489d5fc11f480fcfb2c8de5bff8916f33ba6462d/android/src/main/kotlin/com/macedonga/visor/kit/Voice.kt) provides reply(listen=false), but no public native-assistant start/cancel method. The bridge already returns this reply before sending to the host; repeating it or closing the app's VDK connection is not a supported native-session cancellation mechanism.
+- [Visor settings](https://github.com/macedonga/visor/blob/ae2ae7810019c08f6a214751d39216050104c32f/core/settings/src/main/resources/com/macedonga/visor/core/settings/settings_ui.json) exposes **Respond without "Hey Meta"** (`assistant_follow_up_enabled`). Its description explicitly says the microphone stays on briefly after a prompt completes. Turn it off in Meta AI → On glasses; the bridge does not silently change a global preference.
+- [ToolkitSession](https://github.com/macedonga/visor/blob/ae2ae7810019c08f6a214751d39216050104c32f/app/src/main/kotlin/com/macedonga/visor/dat/ToolkitSession.kt) opens a trusted app link/session, starts the toolkit, then adds the display capability. Capability retries use 700 ms intervals. The VDK has no invisible display-prewarm API. An input-only session does not preload the display app; opening an empty layout would visibly take over the screen. A proper background preparation capability would require Visor changes.
+- [Visor Assistant](https://github.com/macedonga/visor/blob/ae2ae7810019c08f6a214751d39216050104c32f/core/assistant/src/main/kotlin/com/macedonga/visor/core/assistant/Assistant.kt) propagates listen=false to completion on ordinary turns, but session turns follow a different completion path. If disabling follow-ups does not help, Visor logs and the installed version are needed before changing that path. No claim of a confirmed firmware or Visor bug is made here.
+
+Validation: Android build, unit tests and lint run in GitHub Actions. Physical glasses latency and the native assistant dismissal still need the device checks in DEVICE_TESTS.md. Host code and port configuration are unchanged.
+
+---
+
 # Installer — repeatable host upgrades
 
 Rerunning `python3 host/install.py` now preserves existing service files, drop-ins, ports, token paths, and other configuration unless a setting is explicitly supplied. It syntax-checks the new server before changing files, installs it atomically with a previous-code backup, and uses `restart` instead of relying on `enable --now`. Printed connection details come from the running process environment with a systemd-property fallback.

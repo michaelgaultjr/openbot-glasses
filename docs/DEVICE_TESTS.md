@@ -1,3 +1,18 @@
+# 0.1.5 checks on phone and glasses
+
+- Upgrade to version code 6, enable the connection, and refresh agents. The status must leave “Finding agents…” even when the existing Visor connection is reused.
+- Ask an enabled agent a harmless question. “Sending to [agent]” must be acknowledged before HTTP dispatch. No initial display or bridge microphone capture should open.
+- In Visor → Meta AI → On glasses, turn off **Respond without "Hey Meta"**. Test whether this removes the post-receipt listening window. This is a glasses-wide preference, not changed by this app.
+- Completed answers must show a message card and one default-focused **Dismiss** action with an × icon. A tap dismisses; vertical swipes read longer answers. Start a follow-up with “Hey Meta” plus the agent name again.
+- Check 20 seconds of reading time after the VDK acknowledges the first layout; swipes reset it, background redraws do not. A cold start should not consume that window.
+- Pending agent questions may show **Answer question** with selectable options. Free-text answers, approvals and private prompts are handled in OpenBot; there is no bridge speech-capture screen.
+- Compare cold-display startup against 0.1.4. In `adb logcat -s OpenBotGlasses`, inspect `VDK layout acknowledged in … ms` and `VDK voice reply accepted in … ms; listen=false`. These timings exclude actual pixel presentation and TTS playback; they contain no request text or credentials.
+- Confirm no result notification appears on glasses and the existing host URL/token/8788 continue to work.
+
+---
+
+## Historical checks (earlier previews)
+
 # Acceptance tests — real phone and Display required
 
 Not yet executed on physical hardware. Start with harmless echo requests; only then try a real device action.

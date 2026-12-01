@@ -11,6 +11,7 @@ internal class DisplaySession(private val scope: CoroutineScope, private val onT
     var visible = false; private set
     var revision = 0L; private set
     private var timer: Job? = null
+    private var paintedRevision = -1L
     private var current = emptyMap<String, suspend () -> Unit>()
     private var pending = emptyMap<String, suspend () -> Unit>()
     fun open(): Long {
@@ -30,7 +31,11 @@ internal class DisplaySession(private val scope: CoroutineScope, private val onT
     }
     fun stage(actions: Map<String, suspend () -> Unit>) { pending = actions.toMap() }
     fun commit(visit: Long) {
-        if (visible && revision == visit) { current = pending; pending = emptyMap() }
+        if (visible && revision == visit) {
+            current = pending; pending = emptyMap()
+            // A cold toolkit start must not consume the wearer's reading time. Redraws do not extend it.
+            if (paintedRevision != visit) { paintedRevision = visit; touch() }
+        }
     }
     fun rollback() { pending = emptyMap() }
     fun hasAction(id:String):Boolean = id in pending || id in current
@@ -50,14 +55,14 @@ internal class DisplaySession(private val scope: CoroutineScope, private val onT
     }
 }
 
-internal fun LayoutBox.responseActions(done: String, reply: String? = null) {
+internal fun LayoutBox.responseActions(done: String, answer: String? = null) {
     buttons {
-        button(done, "Done") { primary = true; icon = LayoutIconName.CHECKMARK }
-        if (reply != null) button(reply, "Reply") { icon = LayoutIconName.ARROW_U_LEFT }
+        button(done, "Dismiss") { primary = true; icon = LayoutIconName.X }
+        if (answer != null) button(answer, "Answer question") { icon = LayoutIconName.PENCIL_SQUARE }
     }
 }
 
-/** Vertical gestures page text; horizontal gestures remain native Done/Reply navigation. */
+/** Vertical gestures page text; horizontal gestures navigate actions for pending questions. */
 internal fun readerPage(current: Int, count: Int, action: InputAction): Int = when(action) {
     InputAction.NAV_DOWN -> (current+1).coerceAtMost(count-1)
     InputAction.NAV_UP -> (current-1).coerceAtLeast(0)

@@ -58,7 +58,7 @@ class MainActivity:ComponentActivity() {
         val root=column().apply{setPadding(dp(22),dp(22),dp(22),dp(30))};scroll.addView(root);setContentView(scroll)
         root.addView(label("OPENBOT / GLASSES",12,mint))
         root.addView(label("Your agents.\nOne request away.",30,Color.WHITE,true))
-        root.addView(label("Name an agent. Send a task. Read or reply on your Display.",15,dim))
+        root.addView(label("Name an agent. Send a task. Read answers on your Display.",15,dim))
         status=label(Live.status.value,14,mint);root.addView(status)
         val setup=card(root,"OpenBot host")
         setup.addView(label("Run the included host service on the computer running OpenBot. Enter its address and pairing token below.",14,dim))
@@ -79,7 +79,7 @@ class MainActivity:ComponentActivity() {
             } }
         }
         visorCard.addView(connectionToggle)
-        visorCard.addView(label("Say “Hey Meta, Home Machine please turn on the car.” A short spoken receipt confirms dispatch. Replies pop up automatically. Swipe up/down through long answers; swipe right to Reply. Done closes the Display. The view closes after 20 seconds without input.",14,dim))
+        visorCard.addView(label("Say “Hey Meta, Home Machine please turn on the car.” A short spoken receipt confirms dispatch. Replies pop up automatically. Swipe up/down through long answers; say “Hey Meta” and the agent name again to follow up. Dismiss closes the Display. The view closes after 20 seconds without input.",14,dim))
         visorCard.addView(Switch(this).apply {
             text="Speak response summaries";setTextColor(Color.WHITE);isChecked=store.speak
             setOnCheckedChangeListener{_,value->store.speak=value}
@@ -96,7 +96,7 @@ class MainActivity:ComponentActivity() {
         val history=card(root,"Requests & responses")
         history.addView(label("Requests use each agent’s main conversation. Follow-ups stay with that agent. Approvals and private questions must be reviewed in OpenBot.",13,dim))
         taskBox=column();history.addView(taskBox)
-        root.addView(label("Preview 0.1.4 • Visor VDK 0.1.2",12,dim))
+        root.addView(label("Preview 0.1.5 • Visor VDK 0.1.2",12,dim))
         renderAgents();renderTasks()
         fun hostChanged(){
             hostSave?.cancel()
@@ -147,8 +147,11 @@ class MainActivity:ComponentActivity() {
                 store.agents=agents
                 renderAgents();saveAliases()
                 agentHint.text="${agents.length()} agents found. Check the ones you want on your glasses."
-                if(store.enabled || (firstSetup && agents.length()>0))ensureConnection()
-                else status.text="Agents refreshed • connection paused"
+                if(store.enabled || (firstSetup && agents.length()>0)) {
+                    ensureConnection()
+                    // Reusing an unchanged connection emits no new StateFlow value. Clear our local loading label.
+                    status.text=if(applyingPermission)"Allow Visor access to connect" else Live.status.value
+                } else status.text="Agents refreshed • connection paused"
             } catch(e:Exception){if(e is CancellationException)throw e;message(e.message ?: "Could not refresh agents")}
         }
     }
