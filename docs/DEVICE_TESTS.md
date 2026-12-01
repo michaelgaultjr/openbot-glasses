@@ -15,7 +15,7 @@ Not yet executed on physical hardware. Start with harmless echo requests; only t
 | Two-question prompt | Collects both answers and submits once |
 | Answer question elsewhere first | Old choice is rejected as expired |
 | Approval or secret question | Directs user to OpenBot; never silently approves |
-| Done during a task | View closes; task continues; completion notification/card later |
+| Done during a task | View closes; task continues; completion reader/card later |
 | Drop network after message accepted | Unconfirmed request can retry with the original ID, without a second execution |
 | Restart OpenBot | New local port and token are read; existing delivery resumes polling |
 | Restart companion | Stored delivery IDs resume; ambiguous POST is offered for explicit retry |
@@ -57,3 +57,14 @@ The VDK acknowledges voice.reply before the native assistant finishes its own ha
 - A Select plus native-click report from one tap must not activate the next screen's Done button.
 - Up/down still pages response text; question choices remain reachable by navigation.
 - A captured follow-up closes the listening view, acknowledges accepted dispatch, and opens only the eventual response.
+
+
+## 0.1.4 cards, handoff, notifications, and shared skill
+
+- Say an agent-name request: hear one “Sending to [agent]” reply, no initial display layout. Time the native AI prompt closing; aim for 2–3 seconds, not the previous ~10 seconds. Confirm work still starts. Failed delivery must still speak an error.
+- A completed answer opens in a native card. Done is initially selected; one right swipe selects Reply. Up/down reads all pages without Previous/Next buttons; each input resets the 20-second timeout.
+- With Android notifications enabled for the app from an older build, complete multiple requests: no response banner, sound, or mirrored notification. Repeat with notification permission absent on a fresh install. The ongoing connection notice may appear on Android, silently.
+- Trigger a normal OpenBot question and an approval: reader opens without a banner. Normal questions support Reply/choices; approvals/private questions direct the user to OpenBot.
+- Install the shared skill, ask for a detailed comparison: no tables; short opening summary spoken, full detail readable. Modify the installed skill's wording preference, then ask a new request and verify the change is picked up. No APK rebuild required.
+- Test an agent without skill access: plain-text fallback remains readable and the first short paragraph is spoken. A legacy table/code response should use the generic announcement instead of reading syntax aloud.
+- Simulate an unconfirmed delivery and retry: same clientMessageId and byte-identical outbound text. Repeat with a persisted task created by 0.1.3: no skill prefix should be retroactively added to its retry.

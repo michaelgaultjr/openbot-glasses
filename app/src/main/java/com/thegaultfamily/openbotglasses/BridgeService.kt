@@ -42,7 +42,6 @@ class BridgeService:Service() {
     private val actions=mutableMapOf<String,suspend()->Unit>()
     private val prompts=mutableMapOf<String,JSONObject>()
     private val inFlightVoice=mutableSetOf<String>()
-    private var noticeId=10
 
     override fun onBind(intent:Intent?):IBinder?=null
     override fun onCreate() {
@@ -50,9 +49,13 @@ class BridgeService:Service() {
         tasks.filter{it.status=="sending" && it.delivery.isBlank()}.forEach{it.status="unconfirmed"}
         store.save(tasks)
         val manager=getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("connection","Glasses connection",NotificationManager.IMPORTANCE_LOW))
-        manager.createNotificationChannel(NotificationChannel("results","Agent responses",NotificationManager.IMPORTANCE_DEFAULT))
-        startForeground(1,notification("connection","OpenBot Glasses","Connecting to Visor"))
+        // Clear pre-0.1.4 banners and retire their channel. Only the silent service notice remains.
+        manager.cancelAll()
+        manager.deleteNotificationChannel("results")
+        manager.createNotificationChannel(NotificationChannel("connection_silent","Glasses connection",NotificationManager.IMPORTANCE_LOW).apply {
+            setSound(null,null); enableVibration(false); setShowBadge(false)
+        })
+        startForeground(1,notification("Connecting to Visor"))
         reconnect()
         scope.launch { for (command in commands) guarded { handleCommand(command) } }
         scope.launch { while (isActive) { poll(); delay(1500) } }
@@ -73,7 +76,7 @@ class BridgeService:Service() {
                 if(!v.scopes().containsAll(VISOR_SCOPES)) {v.close();error("Open the app and allow Visor access, including glasses input.")}
                 visor=v
                 Live.status.value=if(store.aliases.isEmpty())"Connected • no agents selected" else "Connected • microphone off"
-                getSystemService(NotificationManager::class.java).notify(1,notification("connection","OpenBot Glasses","Ready for agent-name requests"))
+                startForeground(1,notification("Ready for agent-name requests"))
                 supervisorScope {
                     if(desired.third.isNotEmpty()) launch { feed { v.voice.requests(desired.third.keys.toList()).collect { request -> scope.launch { guarded { handleVoice(request) } } } } }
                     launch { feed { v.display.layout.clicks.collect { event ->
@@ -188,10 +191,11 @@ class BridgeService:Service() {
         try { withTimeout(3000){render(Layout{padding=20;gap=12;text("OpenBot Glasses"){style=LayoutStyle.HEADING};text(message.take(800));responseActions(id)},actions.toMap(),visit)} }
         catch(e:Exception){if(e is CancellationException && e !is TimeoutCancellationException)throw e}
     }
-    private fun notification(channel:String,title:String,text:String):Notification = Notification.Builder(this,channel)
-        .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title).setContentText(text)
+    private fun notification(text:String):Notification = Notification.Builder(this,"connection_silent")
+        .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("OpenBot Glasses").setContentText(text)
+        .setOnlyAlertOnce(true).setLocalOnly(true).setCategory(Notification.CATEGORY_SERVICE)
         .setContentIntent(PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-        .setOngoing(channel=="connection").build()
+        .setOngoing(true).build()
     private suspend fun handleCommand(intent:Intent) {
         VoiceLaunch.request(intent)?.let{request ->
             withTimeout(12000){while(visor==null)delay(50)}
@@ -219,31 +223,32 @@ class BridgeService:Service() {
             routed==null -> "Start with an agent name configured in OpenBot Glasses."
             routed.second.isBlank() -> "Say the agent name followed by your request."
             tasks.any{it.agent==routed.first && it.active} -> "${store.name(routed.first)} already has a request in progress. Use its Reply button, or wait for the answer."
-            // An empty partner reply is Visor's fast path: no TTS generation before closing the turn.
-            else -> ""
+            routed.second.trim().length>GlassesFormat.maxRequestLength -> "That request is too long. Please shorten it."
+            // Complete the original native interaction, not a separate unsolicited speech turn.
+            else -> "Sending to ${store.name(routed.first)}."
         }
         stopListening()
         // Authenticate the voice invocation with Visor before any host action. This also ends listening.
         withTimeout(10000){v.voice.reply(request,message,listen=false)}
         store.rememberVoice(request.id)
-        if(routed!=null && routed.second.isNotBlank() && tasks.none{it.agent==routed.first && it.active}) submit(routed.first,routed.second)
+        if(routed!=null && routed.second.isNotBlank() && routed.second.trim().length<=GlassesFormat.maxRequestLength && tasks.none{it.agent==routed.first && it.active}) submit(routed.first,routed.second,acknowledge=false)
         } finally {inFlightVoice.remove(request.id)}
     }
-    private suspend fun submit(agent:String,text:String) {
-        require(text.isNotBlank() && text.length<=4000){"Request must be 1–4000 characters."}
+    private suspend fun submit(agent:String,text:String,acknowledge:Boolean=true) {
+        val requestText=GlassesFormat.request(text)
         require(tasks.none{it.agent==agent && it.active}){"This agent already has a request in progress."}
         require(store.aliases.containsValue(agent)){"This agent is not enabled. Select it in the app first."}
         stopListening()
         require(tasks.none{it.agent==agent && it.active}){"This agent already has a request in progress."}
-        val task=Task(store.newId(),agent,store.name(agent),text.trim()); tasks.add(task); store.save(tasks)
+        val task=Task(store.newId(),agent,store.name(agent),text.trim(),requestText=requestText); tasks.add(task); store.save(tasks)
         if(display.visible)closeDisplay()
-        send(task)
+        send(task,acknowledge)
     }
-    private suspend fun send(task:Task) {
+    private suspend fun send(task:Task,acknowledge:Boolean=true) {
         stopListening()
         task.status="sending"; task.error=""; store.save(tasks)
         try {
-            val receipt=JSONObject(api.call("/v1/agents/${Api.segment(task.agent)}/messages",JSONObject().put("text",task.text).put("clientMessageId",task.id)))
+            val receipt=JSONObject(api.call("/v1/agents/${Api.segment(task.agent)}/messages",JSONObject().put("text",task.requestText).put("clientMessageId",task.id)))
             val deliveries=receipt.getJSONArray("deliveries")
             val delivery=(0 until deliveries.length()).map{deliveries.getJSONObject(it)}.first{it.getString("recipientAgentId")==task.agent}
             task.delivery=delivery.getString("id"); task.status=delivery.getString("status")
@@ -259,7 +264,7 @@ class BridgeService:Service() {
             task.status=="unconfirmed" -> "I couldn't confirm delivery. Check OpenBot Glasses on your phone."
             else -> "The request wasn't sent. Check OpenBot Glasses on your phone."
         }
-        scope.launch{guarded{speech.withLock{visor?.voice?.speak(receipt.take(500))}}}
+        if(acknowledge || task.delivery.isBlank()) scope.launch{guarded{speech.withLock{visor?.voice?.speak(receipt.take(500))}}}
     }
     private suspend fun poll() {
         for(task in tasks.toList().filter{(it.active || !it.announced) && it.delivery.isNotBlank()}) {
@@ -285,7 +290,7 @@ class BridgeService:Service() {
     private suspend fun presentResponse() {
         if(visor==null || listening?.isActive==true)return
         // Give each result a chance to be read. Done/timeout advances to the next result.
-        if(display.visible && responseOnScreen==shown && responseOnScreen!=null)return
+        if(display.visible && responseOnScreen==shown && responseOnScreen!=null && pendingResponses.firstOrNull()?.id!=shown)return
         val task=pendingResponses.removeFirstOrNull() ?: return
         try {
             page=0
@@ -294,8 +299,8 @@ class BridgeService:Service() {
             show(task)
             if(store.speak) scope.launch {guarded{speech.withLock {
                 if(shown!=task.id || !display.visible || listening?.isActive==true)return@withLock
-                val answer=task.answer.ifBlank{task.error.ifBlank{"Request ${task.status}. No text response returned."}}
-                visor?.voice?.speak((if(answer.length<=380)"${task.name}: $answer" else "${task.name} has a response on your display.").take(500))
+                val summary=GlassesFormat.spoken(responseContent(task))
+                visor?.voice?.speak(if(summary==null)"${task.name} has a response on your display." else "${task.name.take(80)}: $summary")
             }}}
         } catch(e:Exception) {
             responseOnScreen=null
@@ -306,10 +311,10 @@ class BridgeService:Service() {
     private suspend fun finishTask(task:Task) {
         task.announced=true; store.save(tasks)
         val answer=task.answer.ifBlank{task.error.ifBlank{"Request ${task.status}. No text answer returned."}}
-        pendingResponses.addLast(task)
+        pendingResponses.removeAll{it.id==task.id}
+        if(shown==task.id)pendingResponses.addFirst(task)else pendingResponses.addLast(task)
         // Open the actual reader first; cards are optional history, not the entry point.
         guarded{presentResponse()}
-        runCatching{getSystemService(NotificationManager::class.java).notify(noticeId++,notification("results",task.name,answer.take(200)))}
         val v=visor ?: return
         guarded{v.display.cards.set(task.id,task.name.take(40)) {
             text(task.name){style=LayoutStyle.HEADING}; text(answer.take(300))
@@ -319,29 +324,40 @@ class BridgeService:Service() {
         tasks.filter{!it.active}.dropLast(5).forEach{old -> guarded{v.display.cards.remove(old.id)}}
     }
     private suspend fun attention(task:Task) {
-        runCatching{getSystemService(NotificationManager::class.java).notify(noticeId++,notification("results",task.name,"A question or approval needs your attention."))}
+        if(shown!=task.id && pendingResponses.none{it.id==task.id})pendingResponses.addLast(task)
+        guarded{presentResponse()}
         val v=visor ?: return
-        guarded{v.notify.post(task.id,task.name,"A question or approval needs your attention.")}
         guarded{v.display.cards.set(task.id,task.name.take(40)) {
             text(task.name){style=LayoutStyle.HEADING};text("Waiting for your response")
             detail{text("Open to review this agent's pending question.");button("open","Review question")}
         }}
+    }
+    private fun responseContent(task:Task):String {
+        val pending=prompts[task.id]
+        val requests=pending?.optJSONArray("prompts")
+        val request=if(requests!=null && requests.length()>0)requests.getJSONObject(0)else null
+        val privateRequest=request?.optBoolean("requiresOpenBot")==true
+        val questions=request?.optJSONArray("questions")
+        val questionText=if(questions!=null && !privateRequest)(0 until questions.length()).joinToString("\n\n"){questions.getJSONObject(it).optString("question")}else ""
+        val needsOpenBot=privateRequest || listOf("approvals","browserTakeovers").any{(pending?.optJSONArray(it)?.length()?:0)>0}
+        val answer=task.answer.ifBlank{task.error}
+        return listOf(answer,questionText,if(needsOpenBot)"Open OpenBot on your phone or computer to review the required approval or private request." else "")
+            .filter{it.isNotBlank()}.joinToString("\n\n").ifBlank {
+                if(task.active)"${task.status.replaceFirstChar{it.uppercase()}}… You can close this screen while the agent works." else "No text response returned."
+            }
     }
     private suspend fun show(task:Task) {
         check(visor!=null){"Connect to Visor first."}
         val visit=display.open()
         if(shown!=task.id) page=0
         shown=task.id; reader=true; actions.clear(); screen++
-        val content=task.answer.ifBlank{task.error.ifBlank{if(task.active)"${task.status.replaceFirstChar{it.uppercase()}}… You can close this screen while the agent works." else "No text response returned."}}
+        val content=responseContent(task)
         if(content!=readerContent){readerChunks=MessagePages.split(content);readerContent=content}
         val chunks=readerChunks; pageCount=chunks.size; page=page.coerceIn(0,chunks.lastIndex)
         val generation=screen
         fun action(label:String, work:suspend()->Unit):Pair<String,String> {
             val id="$generation-${actions.size}"; actions[id]={if(display.visible && display.revision==visit && shown==task.id)work()}; return id to label
         }
-        val buttons=mutableListOf<Pair<String,String>>()
-        if(page>0)buttons+=action("Previous"){page--;show(task)}
-        if(page<chunks.lastIndex)buttons+=action("Next"){page++;show(task)}
         var reply:Pair<String,String>?=null
         if(!task.active && store.aliases.containsValue(task.agent) && tasks.lastOrNull{it.agent==task.agent}?.id==task.id && tasks.none{it.agent==task.agent && it.active}) reply=action("Reply"){listen(task,null,null)}
         val pending=prompts[task.id]
@@ -349,17 +365,9 @@ class BridgeService:Service() {
         val request=questionArray?.let{if(it.length()>0)it.getJSONObject(0)else null}
         if(request!=null && store.aliases.containsValue(task.agent) && !request.optBoolean("requiresOpenBot")) reply=action("Reply"){question(task,request,0,JSONObject())}
         val done=action("Done"){closeDisplay()}
-        render(Layout {
-            padding=20; gap=10
-            text(task.name){style=LayoutStyle.HEADING;maxLines=1}
-            text(if(chunks.size>1)"${page+1}/${chunks.size} • swipe up/down" else task.status){style=LayoutStyle.META}
-            text(chunks[page])
-            if(request!=null)text("${task.name} has a pending question.")
-            if((pending?.optJSONArray("approvals")?.length()?:0)>0 || (pending?.optJSONArray("browserTakeovers")?.length()?:0)>0 || request?.optBoolean("requiresOpenBot")==true)
-                text("Open OpenBot on your phone or computer to review the required approval or private request.")
-            responseActions(done.first,reply?.first)
-            if(buttons.isNotEmpty()) buttons { buttons.forEach{(id,label)->button(id,label)} }
-        },actions.toMap(),visit)
+        render(responseLayout(task.name,
+            if(chunks.size>1)"${page+1}/${chunks.size} • swipe up/down" else task.status,
+            chunks[page],done.first,reply?.first),actions.toMap(),visit)
         Live.status.value="Connected • microphone off"
     }
     private suspend fun question(task:Task,request:JSONObject,index:Int,answers:JSONObject) {
@@ -391,8 +399,12 @@ class BridgeService:Service() {
         val reply="$generation-reply"; actions[reply]={if(!answered && display.visible && display.revision==visit)listen(task,q){answer(it)}}
         val done="$generation-done";actions[done]={closeDisplay()}
         render(Layout {
-            padding=20; gap=10; text("${task.name} • question ${index+1}/${questions.length()}"){style=LayoutStyle.HEADING}
-            text(q.getString("question").take(1400)); responseActions(done,reply)
+            padding=20; gap=10
+            column {card=true;padding=16;gap=10
+                text("${task.name} • question ${index+1}/${questions.length()}"){style=LayoutStyle.HEADING}
+                text(q.getString("question").take(1400))
+            }
+            responseActions(done,reply)
             buttons.forEach{(id,label)->button(id,label)}
         },actions.toMap(),visit)
     }

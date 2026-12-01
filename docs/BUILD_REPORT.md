@@ -1,3 +1,17 @@
+# 0.1.4 preview
+
+Version code 5 wraps response text in native cards, removes Previous/Next controls, and reserves a single Done/Reply action row. Up/down changes text pages; the 20-second input-driven timeout remains.
+
+Native voice dispatch now replies to the original request with a short “Sending to [agent]” and listen=false, avoiding the old empty reply plus separate unsolicited speech. Invocation authentication still precedes host actions. Exact native UI close timing requires a glasses test.
+
+All result/attention notifications and the Visor notification scope are removed. Android foreground service status uses a new silent LOW channel, ongoing/local-only/only-alert-once flags, and no notification permission prompt. Existing result notifications are cleared on service creation. Pending questions now open the same reader rather than a banner.
+
+New requests reference the shared, editable Glasses skill. The first prose paragraph is spoken; the complete answer stays visible. The exact outbound text is persisted for safe retries. No relay server change is required. Install the skill once using `python3 host/install_glasses_skill.py` on the OpenBot host.
+
+CI checks APK assembly, unit tests, lint, host integration, and skill installation/preservation. Hardware speech timing, gestures, sizing, and notification suppression remain device acceptance checks.
+
+---
+
 # 0.1.3 preview
 
 Version code 4 removes the initial processing layout, announces accepted dispatch, adds native icon actions with focus-only labels, and handles left/right/Select navigation explicitly. Done releases the display lease before the input lease so Visor can end the toolkit session promptly. Automatic response popups and the 20-second inactivity timer remain.

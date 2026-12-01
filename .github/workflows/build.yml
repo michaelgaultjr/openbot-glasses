@@ -25,10 +25,12 @@ jobs:
         run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
       - name: Test host transport
         run: node --test host/server.test.mjs
+      - name: Test shared skill installer
+        run: python3 -m unittest discover -s host -p 'test_*.py'
       - name: Build and check Android
         run: chmod +x gradlew && ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon
       - name: Package host
-        run: tar -czf openbot-glasses-host.tar.gz host docs README.md LICENSE
+        run: tar -czf openbot-glasses-host.tar.gz host skills docs README.md LICENSE
       - uses: actions/upload-artifact@v4
         with:
           name: openbot-glasses-preview

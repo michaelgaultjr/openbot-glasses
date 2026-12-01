@@ -6,14 +6,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DisplayNavigationTest {
-    private fun layout()=Layout {
-        padding=20;text("An agent response")
-        responseActions("done","reply")
-        buttons {button("next","Next")}
-    }
+    private fun layout()=responseLayout("Home Machine","1/2 • swipe up/down","An agent response","done","reply")
     private fun Layout.buttons():List<LayoutNode> {
         fun all(node:LayoutNode):List<LayoutNode> = (if(node.type==LayoutType.BUTTON)listOf(node)else emptyList())+node.children.flatMap(::all)
         return all(root)
+    }
+    @Test fun readerUsesOneMessageCardAndOnlyTwoActions() {
+        val view=layout()
+        assertEquals(2,view.root.children.size)
+        assertEquals(true,view.root.children.first().card)
+        assertEquals("An agent response",view.root.children.first().children.last().text)
+        assertEquals(listOf("done","reply"),view.buttons().map{it.id})
     }
     @Test fun nativeIconRowShowsOnlyFocusedLabel() {
         val navigation=DisplayNavigation()
@@ -21,11 +24,11 @@ class DisplayNavigationTest {
         assertEquals("done",navigation.selected)
         assertEquals(LayoutIconName.CHECKMARK,first.buttons()[0].icon)
         assertEquals(LayoutIconName.ARROW_U_LEFT,first.buttons()[1].icon)
-        assertEquals(listOf("Done","","Next"),first.buttons().map{it.text})
+        assertEquals(listOf("Done",""),first.buttons().map{it.text})
         val right=navigation.move(1)!!
         assertEquals("reply",navigation.selected)
-        assertEquals(listOf("","Reply","Next"),right.buttons().map{it.text})
-        assertEquals(listOf(false,true,false),right.buttons().map{it.primary==true})
+        assertEquals(listOf("","Reply"),right.buttons().map{it.text})
+        assertEquals(listOf(false,true),right.buttons().map{it.primary==true})
         assertEquals(first.root.children[0],right.root.children[0])
         assertEquals("Done",navigation.move(-1)!!.buttons()[0].text)
     }

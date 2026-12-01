@@ -16,12 +16,12 @@ import javax.crypto.spec.GCMParameterSpec
 
 data class Task(val id:String, val agent:String, val name:String, val text:String,
     var status:String = "sending", var delivery:String = "", var answer:String = "", var error:String = "",
-    val created:Long = System.currentTimeMillis(), var announced:Boolean = false) {
+    val created:Long = System.currentTimeMillis(), var announced:Boolean = false, val requestText:String = text) {
     fun json() = JSONObject().put("id",id).put("agent",agent).put("name",name).put("text",text).put("status",status)
-        .put("delivery",delivery).put("answer",answer).put("error",error).put("created",created).put("announced",announced)
+        .put("delivery",delivery).put("answer",answer).put("error",error).put("created",created).put("announced",announced).put("requestText",requestText)
     val active get() = status in setOf("sending","unconfirmed","queued","starting","running")
     companion object { fun from(j:JSONObject) = Task(j.getString("id"),j.getString("agent"),j.getString("name"),j.getString("text"),
-        j.getString("status"),j.optString("delivery"),j.optString("answer"),j.optString("error"),j.getLong("created"),j.optBoolean("announced")) }
+        j.getString("status"),j.optString("delivery"),j.optString("answer"),j.optString("error"),j.getLong("created"),j.optBoolean("announced"),j.optString("requestText",j.getString("text"))) }
 }
 object Live {
     val status = MutableStateFlow("Stopped")

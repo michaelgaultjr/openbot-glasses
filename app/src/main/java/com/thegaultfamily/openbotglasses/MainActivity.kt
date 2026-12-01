@@ -1,12 +1,10 @@
 package com.thegaultfamily.openbotglasses
 
-import android.Manifest
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.text.Editable
@@ -14,7 +12,6 @@ import android.text.TextWatcher
 import android.view.View
 import android.widget.*
 import androidx.activity.ComponentActivity
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import com.macedonga.visor.kit.RequestScopes
 import com.macedonga.visor.kit.Visor
@@ -52,7 +49,6 @@ class MainActivity:ComponentActivity() {
             message("Visor access is needed. Turn the glasses connection on to allow it.")
         }
     }
-    private val notificationPermission=registerForActivityResult(ActivityResultContracts.RequestPermission()){}
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState); store=Store(this)
         window.decorView.setOnApplyWindowInsetsListener{view,insets ->
@@ -85,7 +81,7 @@ class MainActivity:ComponentActivity() {
         visorCard.addView(connectionToggle)
         visorCard.addView(label("Say “Hey Meta, Home Machine please turn on the car.” A short spoken receipt confirms dispatch. Replies pop up automatically. Swipe up/down through long answers; swipe right to Reply. Done closes the Display. The view closes after 20 seconds without input.",14,dim))
         visorCard.addView(Switch(this).apply {
-            text="Speak completed answers";setTextColor(Color.WHITE);isChecked=store.speak
+            text="Speak response summaries";setTextColor(Color.WHITE);isChecked=store.speak
             setOnCheckedChangeListener{_,value->store.speak=value}
         })
         val quick=card(root,"Try a request")
@@ -100,7 +96,7 @@ class MainActivity:ComponentActivity() {
         val history=card(root,"Requests & responses")
         history.addView(label("Requests use each agent’s main conversation. Follow-ups stay with that agent. Approvals and private questions must be reviewed in OpenBot.",13,dim))
         taskBox=column();history.addView(taskBox)
-        root.addView(label("Preview 0.1.3 • Visor VDK 0.1.2",12,dim))
+        root.addView(label("Preview 0.1.4 • Visor VDK 0.1.2",12,dim))
         renderAgents();renderTasks()
         fun hostChanged(){
             hostSave?.cancel()
@@ -170,8 +166,6 @@ class MainActivity:ComponentActivity() {
     private fun updateToggle(value:Boolean) {changingToggle=true;connectionToggle.isChecked=value;changingToggle=false}
     private fun startBridge(){
         store.enabled=true;updateToggle(true)
-        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         startForegroundService(command("configure"))
     }
     private fun command(action:String)=Intent(this,BridgeService::class.java).setAction(action)
