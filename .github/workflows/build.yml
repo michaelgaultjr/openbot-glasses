@@ -25,7 +25,7 @@ jobs:
         run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
       - name: Test host transport
         run: node --test host/server.test.mjs
-      - name: Test shared skill installer
+      - name: Test host and skill installers
         run: python3 -m unittest discover -s host -p 'test_*.py'
       - name: Build and check Android
         run: chmod +x gradlew && ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon

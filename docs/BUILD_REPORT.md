@@ -1,3 +1,11 @@
+# Installer — repeatable host upgrades
+
+Rerunning `python3 host/install.py` now preserves existing service files, drop-ins, ports, token paths, and other configuration unless a setting is explicitly supplied. It syntax-checks the new server before changing files, installs it atomically with a previous-code backup, and uses `restart` instead of relying on `enable --now`. Printed connection details come from the running process environment with a systemd-property fallback.
+
+Six new installer regression tests cover a second install on LAN port 8788 with unchanged token/profile, an existing lan.conf over a base-unit 8787 default, custom token paths and EnvironmentFile preservation, explicit setting changes, invalid-code protection, fresh defaults, and reporting from a real process environment. Alongside the existing skill installer test and 17 host tests, 24 tests pass. Systemd commands are simulated in installer tests; no user machine service was changed here. Android and server routing code are unchanged.
+
+---
+
 # Host 0.1.2 — installed-skill lookup and non-blocking fallback
 
 Fixes the reported 200 agent-list response alongside `glassesSkill.ready=false`. Host 0.1.1 looked only at published local bundles and blocked dispatch when Glasses existed elsewhere. Host 0.1.2 reads the target agent workspace/provider from the OpenBot registry in SQLite read-only mode, uses installed skill IDs or verified workspace/home references, and caches independently per agent for 30 seconds. A lookup failure now falls back to asking for Glasses by name and continues delivery. Health reports each agent separately.

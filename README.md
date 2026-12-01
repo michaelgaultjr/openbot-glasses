@@ -27,7 +27,7 @@ Run this on the **Linux computer running your OpenBot AppImage**, as the same OS
 
 ```sh
 # Use your OpenBot computer's actual LAN or VPN address.
-python3 host/install.py --bind 10.10.100.100
+python3 host/install.py --bind 10.10.100.100 --port 8788
 ```
 
 The installer creates a user systemd service and a random pairing token. Read the token locally:
@@ -39,10 +39,10 @@ systemctl --user status openbot-glasses
 
 The phone must be able to reach that address. For use away from home, use your VPN or an HTTPS reverse proxy with a valid certificate. Do not forward an unencrypted port to the public Internet. The Android app allows HTTP only to literal private/LAN/Tailscale IPv4 addresses. It never disables TLS certificate checks or follows redirects with your token.
 
-For a reverse proxy, use the installer's default loopback binding instead:
+For a reverse proxy, explicitly select a loopback binding instead:
 
 ```sh
-python3 host/install.py
+python3 host/install.py --bind 127.0.0.1 --port 8787
 # Proxy your HTTPS hostname to http://127.0.0.1:8787.
 ```
 
@@ -54,11 +54,25 @@ If OpenBot uses a different profile folder:
 python3 host/install.py --bind YOUR_LAN_IP --automation-dir /path/to/OpenBot/automation
 ```
 
+## Update an existing host installation
+
+From your repository checkout, as the same Linux user that runs OpenBot (no sudo):
+
+```sh
+git pull --ff-only && python3 host/install.py
+```
+
+Rerunning the installer preserves the existing systemd service and its drop-ins, including `lan.conf`, bind address, **8788** if that is your current port, pairing token, OpenBot profile, TLS, and agent allowlist settings. It checks the new JavaScript before replacing the installed server atomically, keeps the previous code at `~/.local/share/openbot-glasses/server.mjs.previous`, and explicitly restarts the service so the update is loaded. The URL printed afterward comes from the running service environment, rather than the installer's fresh-install defaults.
+
+Omitted flags preserve settings on updates. To intentionally change a setting, pass `--bind`, `--port`, or `--automation-dir`; only specified settings are written to `zz-openbot-glasses-installer.conf`. Existing drop-ins remain intact. A later, manually managed override can still take precedence; the printed URL reflects the effective configuration. New installations with no flags default to loopback port 8787.
+
+No APK reinstall or re-pairing is needed for host-only updates.
+
 ## Install the APK
 
 Install `openbot-glasses-0.1.4-preview.apk` on the Android phone that runs Visor. The preview uses debug signing and requires Android 12 or later.
 
-1. Enter the host URL, such as `http://10.10.100.100:8787`, and its token.
+1. Enter the host URL, such as `http://10.10.100.100:8788`, and its token.
 2. Agents load automatically after valid connection details are entered. **Refresh agents** checks again. Check or uncheck agents to choose which are accessible. Voice names default to their agent names; alternate names are comma separated.
 3. The first successful setup requests Visor access automatically. Allow voice, Display, microphone, and **glasses input**. The new input scope lets swipes reset the inactivity timer. Prefer persistent access.
 4. First send a harmless request from the phone: “Reply with the word ready.” Then test the same request from the glasses with the agent name.
@@ -72,13 +86,13 @@ Use the **Glasses connection** switch to pause or resume. Valid changes save aut
 
 Keep APK **0.1.4**. The host replaces its old file-path hint with the same native skill tag OpenBot's `$` picker sends. It resolves **Glasses** for the target agent using the agent's installed skill lock and supported workspace folders, then shared home skills. It reads `openbot.db` in SQLite read-only mode only to locate that agent's workspace and provider; it does not change the database or skill files. Published local bundles remain a fallback when agent workspace metadata is unavailable.
 
-Update the server file without reinstalling or changing the service, port, or token:
+Update the host from your repository checkout:
 
 ```sh
-# From the repository directory:
-cp host/server.mjs ~/.local/share/openbot-glasses/server.mjs &&
-systemctl --user restart openbot-glasses
+git pull --ff-only && python3 host/install.py
 ```
+
+The installer preserves the existing port, token, and service overrides, then restarts the bridge.
 
 Successful skill lookups are cached separately for each agent for 30 seconds. If the skill cannot be resolved, the bridge still delivers the task with the short instruction `Use the Glasses skill for this request.` It never fabricates a native skill ID or rejects a task solely because formatting lookup failed. The authenticated `/health` response lists readiness and the actual reference (or error) separately for each agent. Overall `glassesSkill.ready` is true only when every returned agent has a resolved reference; an agent without a skill no longer blocks anyone's requests.
 
