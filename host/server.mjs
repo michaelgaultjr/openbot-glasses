@@ -11,56 +11,138 @@ import {promisify} from 'node:util';
 // APK 0.1.4 uses this exact prefix. Replace only this transport-owned instruction, not user prose.
 export const GLASSES_PREFIX='[Glasses: read and apply ~/.agents/skills/glasses/SKILL.md for this turn. If unavailable, lead with a short spoken-summary paragraph, then readable display detail; no tables.]\n\n';
 
-// OpenBot stores locally created skills as <userData>/local-skills/<id>/<revision>/bundle.zip.
-// Read just SKILL.md metadata: never extract archives, execute skill code, or modify OpenBot files.
+// Match OpenBot's installed-skill sources. SQLite is opened read-only solely for agent workspace paths.
+// Never extract/execute skills or write into OpenBot's profile.
 const FIND_GLASSES=String.raw`
-import json, pathlib, re, sys, zipfile
-root=pathlib.Path(sys.argv[1])
-found=[]
-for entry in root.iterdir() if root.is_dir() else []:
-    if entry.is_symlink() or not entry.is_dir() or not re.fullmatch(r'local-skill-[0-9a-f-]{36}',entry.name): continue
-    revisions=[p for p in entry.iterdir() if not p.is_symlink() and p.is_dir() and re.fullmatch(r'[1-9][0-9]*',p.name)]
-    if not revisions: continue
-    bundle=max(revisions,key=lambda p:int(p.name))/'bundle.zip'
-    if bundle.is_symlink(): continue
+import json, pathlib, re, sqlite3, sys, zipfile
+profile=pathlib.Path(sys.argv[1]);agent_id=sys.argv[2];home=pathlib.Path(sys.argv[3])
+folders={
+ 'claude':['.claude/skills'],
+ 'opencode':['.opencode/skills','.agents/skills','.claude/skills'],
+ 'antigravity':['.gemini/skills','.agents/skills'],
+ 'cursor':['.cursor/skills','.claude/skills','.agents/skills'],
+ 'cline':['.cline/skills','.clinerules/skills','.agents/skills'],
+ 'kimi':['.kimi/skills','.claude/skills','.codex/skills','.agents/skills'],
+ 'devin':['.devin/skills','.claude/skills','.agents/skills'],
+ 'copilot':['.github/skills','.agents/skills','.claude/skills'],
+ 'mistral':['.vibe/skills','.agents/skills']
+}
+def metadata_name(text):
+    header=re.match(r'\A---\s*\r?\n(.*?)\r?\n---(?:\r?\n|$)',text,re.S)
+    match=re.search(r'^name:[ \t]*(.+?)[ \t]*$',header[1],re.M) if header else None
+    if not match: return None
+    value=match[1].strip()
+    if value.startswith('"'): value=json.JSONDecoder().raw_decode(value)[0]
+    elif value.startswith("'"):
+        match=re.match(r"'((?:[^']|'')*)'(?:\s*(?:#.*)?)$",value)
+        if not match: return None
+        value=match[1].replace("''", "'")
+    else: value=re.split(r'\s+#',value,maxsplit=1)[0].strip()
+    return value if isinstance(value,str) else None
+
+def read_name(path):
     try:
-        with zipfile.ZipFile(bundle) as archive:
-            info=archive.getinfo('SKILL.md')
-            if info.file_size>1024*1024: continue
-            with archive.open(info) as stream: text=stream.read(65536).decode('utf-8-sig')
-        header=re.match(r'\A---\s*\r?\n(.*?)\r?\n---(?:\r?\n|$)',text,re.S)
-        name=re.search(r'^name:[ \t]*(.+?)[ \t]*$',header[1],re.M) if header else None
-        if not name: continue
-        value=name[1].strip()
-        if value.startswith('"'): value=json.JSONDecoder().raw_decode(value)[0]
-        elif value.startswith("'"):
-            match=re.match(r"'((?:[^']|'')*)'(?:\s*(?:#.*)?)$",value)
-            if not match: continue
-            value=match[1].replace("''", "'")
-        else: value=re.split(r'\s+#',value,maxsplit=1)[0].strip()
-        if isinstance(value,str) and value.casefold()=='glasses': found.append({'id':entry.name,'name':value})
-    except (OSError,ValueError,KeyError,zipfile.BadZipFile,UnicodeError): continue
+        if path.stat().st_size>256*1024: return None
+        return metadata_name(path.read_text(encoding='utf-8-sig'))
+    except (OSError,ValueError,UnicodeError): return None
+
+def matches(name): return isinstance(name,str) and name.casefold()=='glasses'
+def add(found,identity,name):
+    if isinstance(identity,str) and identity and len(identity)<=2048 and matches(name):
+        found[identity]={'id':identity,'name':name}
+def folder_skills(root,prefix,exclude):
+    found={}
+    try: entries=sorted(root.iterdir())[:200]
+    except OSError: return found
+    for entry in entries:
+        if entry.name.startswith('.') or entry.name in exclude or (entry/'.openbot-managed.json').exists(): continue
+        name=read_name(entry/'SKILL.md')
+        # OpenBot gives unmanaged folders an ID based on their slug, and requires name == slug.
+        if name==entry.name: add(found,prefix+entry.name,name)
+    return found
+
+agents=[]
+db=profile/'openbot.db'
+if db.is_file():
+    connection=sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True,timeout=1)
+    try:
+        connection.execute('PRAGMA query_only=ON')
+        query='SELECT agent_json FROM projection_agents'+(' WHERE agent_id = ?' if agent_id else '')
+        rows=connection.execute(query,(agent_id,) if agent_id else ()).fetchall()
+        agents=[json.loads(row[0]) for row in rows]
+    finally: connection.close()
+found={};excluded=set()
+for agent in agents:
+    workspace=agent.get('workspacePath')
+    if not isinstance(workspace,str) or not pathlib.Path(workspace).is_absolute(): continue
+    root=pathlib.Path(workspace)
+    reads=folders.get(agent.get('provider'),['.agents/skills'])
+    lock=root/'.openbot/skills-lock.json'
+    entries=json.loads(lock.read_text()).get('skills',{}) if lock.is_file() else {}
+    blocked={entry.get('slug') for entry in entries.values() if isinstance(entry,dict)}
+    excluded.update(blocked)
+    installed={}
+    for entry in entries.values():
+        if not isinstance(entry,dict) or entry.get('enabled') is False or not matches(entry.get('name')): continue
+        slug=entry.get('slug')
+        if not isinstance(slug,str) or not re.fullmatch(r'[A-Za-z0-9_-]+',slug): continue
+        if any(matches(read_name(root/folder/slug/'SKILL.md')) for folder in reads):
+            add(installed,entry.get('skillId'),entry['name'])
+    found.update(installed)
+    for folder in reads: found.update(folder_skills(root/folder,'workspace:',blocked))
+    # A workspace skill shadows the same home slug, as in OpenBot's picker.
+    excluded.update(identity.split(':',1)[1] for identity in found if identity.startswith('workspace:'))
+if not found: found.update(folder_skills(home/'.agents/skills','home:',excluded))
+# Preserve catalog discovery when no target workspace metadata is available.
+if not found and not agents:
+    library=profile/'local-skills'
+    for entry in library.iterdir() if library.is_dir() else []:
+        if entry.is_symlink() or not entry.is_dir() or not re.fullmatch(r'local-skill-[0-9a-f-]{36}',entry.name): continue
+        revisions=[p for p in entry.iterdir() if not p.is_symlink() and p.is_dir() and re.fullmatch(r'[1-9][0-9]*',p.name)]
+        if not revisions: continue
+        bundle=max(revisions,key=lambda p:int(p.name))/'bundle.zip'
+        if bundle.is_symlink(): continue
+        try:
+            with zipfile.ZipFile(bundle) as archive:
+                info=archive.getinfo('SKILL.md')
+                if info.file_size>1024*1024: continue
+                with archive.open(info) as stream: text=stream.read(65536).decode('utf-8-sig')
+            add(found,entry.name,metadata_name(text))
+        except (OSError,ValueError,KeyError,zipfile.BadZipFile,UnicodeError): continue
 if len(found)!=1:
-    print(json.dumps({'error':'More than one local Glasses skill was found. Keep one published Glasses skill.' if found else 'Glasses was not found in this OpenBot profile\'s local skill library. Create/publish the Glasses skill in OpenBot first.'}))
-else: print(json.dumps(found[0]))
+    print(json.dumps({'error':'More than one matching Glasses skill was found for this agent.' if found else 'Glasses was not found among the target agent installed skills or shared home skills.'}))
+else: print(json.dumps(next(iter(found.values()))))
 `;
 
-export async function findGlassesSkill(automationDir) {
+export async function findGlassesSkill(automationDir,agentId='',home=homedir()) {
   let stdout;
-  try {({stdout}=await promisify(execFile)('python3',['-c',FIND_GLASSES,join(dirname(automationDir),'local-skills')],{timeout:5000,maxBuffer:8192}));}
+  try {({stdout}=await promisify(execFile)('python3',['-c',FIND_GLASSES,dirname(automationDir),agentId,home],{timeout:3000,maxBuffer:8192}));}
   catch {throw new Error('Could not inspect OpenBot skills. Check Python 3 and read access to this OpenBot profile.');}
   const result=JSON.parse(stdout);
   if(result.error)throw new Error(result.error);
-  if(!/^local-skill-[0-9a-f-]{36}$/.test(result.id) || typeof result.name!=='string' || result.name.toLowerCase()!=='glasses')throw new Error('Invalid Glasses skill metadata');
+  if(typeof result.id!=='string' || !result.id || result.id.length>2048 || typeof result.name!=='string' || result.name.toLowerCase()!=='glasses')throw new Error('Invalid Glasses skill metadata');
   return result;
 }
 
+function skillTag({id,name}) {
+  if(!/[)\r\n]/u.test(id))return `@[${name}](skill:${id})`;
+  const encode=value=>encodeURIComponent(value).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());
+  return `@[${encode(name)}](skill+uri:${encode(id)})`;
+}
+
 // Narrow transport; the only rewrite upgrades our old Glasses hint to OpenBot's native skill tag.
-export function createBridge({automationDir, token, allowedAgents = [], tls, fetchImpl = fetch, resolveSkill=()=>findGlassesSkill(automationDir)}) {
+export function createBridge({automationDir, token, allowedAgents = [], tls, fetchImpl = fetch, resolveSkill=agent=>findGlassesSkill(automationDir,agent)}) {
   if (typeof token !== 'string' || token.length < 32) throw new Error('Bridge token must have at least 32 characters');
   const allowed = new Set(allowedAgents);
-  let skillPromise;
-  const glassesSkill=()=>skillPromise ??= Promise.resolve().then(resolveSkill).catch(error=>{skillPromise=undefined;throw error;});
+  const skillCache=new Map();
+  const glassesSkill=agent=>{
+    const cached=skillCache.get(agent);
+    if(cached && cached.expires>Date.now())return cached.promise;
+    if(skillCache.size>200)skillCache.clear();
+    const entry={expires:Date.now()+30000,promise:null};
+    entry.promise=Promise.resolve().then(()=>resolveSkill(agent)).catch(error=>{if(skillCache.get(agent)===entry)skillCache.delete(agent);throw error;});
+    skillCache.set(agent,entry);return entry.promise;
+  };
   function authorized(value) {
     const got = Buffer.from(value || ''), want = Buffer.from(`Bearer ${token}`);
     return got.length === want.length && timingSafeEqual(got, want);
@@ -85,8 +167,12 @@ export function createBridge({automationDir, token, allowedAgents = [], tls, fet
       const path = url.pathname;
       if (path === '/health' && req.method === 'GET') {
         const response = await local('/v1/agents','GET');
-        const glasses=await glassesSkill().then(skill=>({ready:true,...skill}),error=>({ready:false,error:error.message}));
-        return reply(response.ok ? 200 : 502, {ok:response.ok, version:'0.1.1',glassesSkill:glasses});
+        const agents=response.ok ? await response.json() : [];
+        const details=await Promise.all(agents.filter(agent=>!allowed.size || allowed.has(agent.id)).map(async agent=>({
+          agentId:agent.id,agentName:agent.name,
+          ...await glassesSkill(agent.id).then(skill=>({ready:true,...skill}),error=>({ready:false,error:error.message}))
+        })));
+        return reply(response.ok ? 200 : 502, {ok:response.ok, version:'0.1.2',glassesSkill:{ready:details.length>0 && details.every(item=>item.ready),agents:details}});
       }
       const match = /^\/v1\/agents(?:\/([A-Za-z0-9_.:-]+)(?:\/(messages|pending)|\/deliveries\/([A-Za-z0-9_.:-]+)|\/prompts\/([A-Za-z0-9_.:-]+)\/answer))?$/.exec(path);
       if (!match) return reply(404, {error:'Route is not exposed'});
@@ -113,11 +199,13 @@ export function createBridge({automationDir, token, allowedAgents = [], tls, fet
           if(body.text.startsWith(GLASSES_PREFIX)) {
             const request=body.text.slice(GLASSES_PREFIX.length);
             if(!request.trim())return reply(400,{error:'The glasses request is empty'});
-            let skill;
-            try {skill=await glassesSkill();}
-            catch(error){return reply(400,{error:`Cannot attach the Glasses skill. ${error.message}`});}
-            // Same wire format as selecting a skill in OpenBot's $ picker. Keep the user's text and retry key.
-            body.text=`@[${skill.name}](skill:${skill.id})\n\n${request}`;
+            // Presentation discovery must never prevent task delivery. No fabricated skill IDs.
+            let prefix='Use the Glasses skill for this request.';
+            try {
+              const tag=skillTag(await glassesSkill(agent));
+              if(tag.length+2+request.length<=4000)prefix=tag;
+            } catch { /* /health reports the reason; fall back to requesting the skill by name. */ }
+            body.text=`${prefix}\n\n${request}`;
           }
         } else {
           if (Object.keys(body).length !== 1 || !body.answers || typeof body.answers !== 'object' || Array.isArray(body.answers)) return reply(400,{error:'Provide answers'});

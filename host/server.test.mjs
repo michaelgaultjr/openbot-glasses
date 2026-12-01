@@ -86,7 +86,7 @@ test('APK hint becomes the native skill tag, preserving task text and retry iden
   assert.deepEqual(received[0].body,{text:`@[Glasses](skill:${skill.id})\n\n${text}`,clientMessageId:body.clientMessageId});
   assert.deepEqual(received[0].body,received[1].body);
   const health=await(await call('/health')).json();
-  assert.deepEqual(health.glassesSkill,{ready:true,...skill});
+  assert.deepEqual(health.glassesSkill,{ready:true,agents:[{agentId:"home",agentName:"Home Machine",ready:true,...skill}]});
 });
 test('plain requests, existing native tags and quoted hints are not rewritten',async t=>{
   const {call,received}=await fixture(t,{resolveSkill:async()=>{throw Error('must not resolve');}});
@@ -96,15 +96,19 @@ test('plain requests, existing native tags and quoted hints are not rewritten',a
     assert.equal(received[i].body.text,text);
   }
 });
-test('missing skill fails before dispatch and can be found on a later retry',async t=>{
+test('missing skill no longer blocks delivery and later requests can use the native tag',async t=>{
   let available=false;
-  const {call,received}=await fixture(t,{resolveSkill:async()=>{if(!available)throw Error('Glasses not found');return skill;}});
+  const {call,received,messages}=await fixture(t,{resolveSkill:async()=>{if(!available)throw Error('Glasses not found');return skill;}});
   const body={text:GLASSES_PREFIX+'Check the car',clientMessageId:'missing-skill'};
-  const failure=await call('/v1/agents/home/messages',body);
-  assert.equal(failure.status,400);assert.match((await failure.json()).error,/Glasses not found/);
-  assert.equal(received.length,0);
+  assert.equal((await call('/v1/agents/home/messages',body)).status,202);
+  assert.equal(received[0].body.text,'Use the Glasses skill for this request.\n\nCheck the car');
+  const health=await(await call('/health')).json();
+  assert.equal(health.ok,true);assert.equal(health.glassesSkill.agents[0].ready,false);
   available=true;
   assert.equal((await call('/v1/agents/home/messages',body)).status,202);
+  assert.equal(messages.size,1);
+  assert.equal((await call('/v1/agents/home/messages',{...body,clientMessageId:'after-install'})).status,202);
+  assert.equal(received.at(-1).body.text,`@[Glasses](skill:${skill.id})\n\nCheck the car`);
 });
 test('simultaneous dispatches share one skill lookup',async t=>{
   let calls=0;
@@ -121,19 +125,77 @@ async function skillProfile(t) {
 p=pathlib.Path(sys.argv[1])/sys.argv[2]/sys.argv[3];p.mkdir(parents=True,exist_ok=True)
 with zipfile.ZipFile(p/'bundle.zip','w',zipfile.ZIP_DEFLATED) as z:z.writestr('SKILL.md',sys.argv[4])`,join(profile,'local-skills'),id,String(revision),metadata]);
   }
-  return {automationDir,publish};
+  const home=join(profile,'home');
+  function register(agentId,provider='opencode') {
+    const workspace=join(profile,'workspaces',agentId);
+    execFileSync('python3',['-c',`import sqlite3,sys
+with sqlite3.connect(sys.argv[1]) as c:
+ c.execute('CREATE TABLE IF NOT EXISTS projection_agents (agent_id TEXT PRIMARY KEY, agent_json TEXT)')
+ c.execute('INSERT OR REPLACE INTO projection_agents VALUES (?,?)',(sys.argv[2],sys.argv[3]))`,join(profile,'openbot.db'),agentId,JSON.stringify({id:agentId,provider,workspacePath:workspace})]);
+    return workspace;
+  }
+  async function file(root,path,content) {const p=join(root,path);await mkdir(join(p,'..'),{recursive:true});await writeFile(p,content);}
+  return {automationDir,publish,home,register,file};
 }
 test('discovers actual local skill ID from the latest published bundle',async t=>{
-  const {automationDir,publish}=await skillProfile(t);
+  const {automationDir,publish,home}=await skillProfile(t);
   publish(skill.id,1,'---\nname: Old name\ndescription: old\n---\nInstructions');
   publish(skill.id,2,'---\nname: "Glasses" # display name\ndescription: Format glasses answers\n---\nInstructions');
-  assert.deepEqual(await findGlassesSkill(automationDir),skill);
+  assert.deepEqual(await findGlassesSkill(automationDir,'',home),skill);
 });
 test('missing or ambiguous local skills do not invent an ID',async t=>{
-  const {automationDir,publish}=await skillProfile(t);
-  await assert.rejects(findGlassesSkill(automationDir),/not found/);
+  const {automationDir,publish,home}=await skillProfile(t);
+  await assert.rejects(findGlassesSkill(automationDir,'',home),/not found/);
   const metadata="---\nname: 'Glasses'\ndescription: Format glasses answers\n---\nInstructions";
   publish(skill.id,1,metadata);
   publish('local-skill-66666666-2222-3333-4444-555555555555',1,metadata);
-  await assert.rejects(findGlassesSkill(automationDir),/More than one/);
+  await assert.rejects(findGlassesSkill(automationDir,'',home),/More than one/);
+});
+
+const skillMarkdown='---\nname: glasses\ndescription: Display glasses responses\n---\nInstructions';
+test('finds unmanaged workspace skill without any published local library',async t=>{
+  const {automationDir,home,register,file}=await skillProfile(t);
+  const workspace=register('home');
+  await file(workspace,'.agents/skills/glasses/SKILL.md',skillMarkdown);
+  assert.deepEqual(await findGlassesSkill(automationDir,'home',home),{id:'workspace:glasses',name:'glasses'});
+});
+test('uses real installed skill ID from agent lock, not a guessed workspace ID',async t=>{
+  const {automationDir,home,register,file}=await skillProfile(t);
+  const workspace=register('home');
+  await file(workspace,'.agents/skills/glasses/SKILL.md',skillMarkdown);
+  await file(workspace,'.openbot/skills-lock.json',JSON.stringify({skills:{published:{skillId:'real-marketplace-id',slug:'glasses',name:'Glasses'}}}));
+  assert.deepEqual(await findGlassesSkill(automationDir,'home',home),{id:'real-marketplace-id',name:'Glasses'});
+});
+test('shared home skills are native references and workspace skill takes precedence',async t=>{
+  const {automationDir,home,register,file}=await skillProfile(t);
+  const workspace=register('home');
+  await file(home,'.agents/skills/glasses/SKILL.md',skillMarkdown);
+  assert.deepEqual(await findGlassesSkill(automationDir,'home',home),{id:'home:glasses',name:'glasses'});
+  await file(workspace,'.opencode/skills/glasses/SKILL.md',skillMarkdown);
+  assert.deepEqual(await findGlassesSkill(automationDir,'home',home),{id:'workspace:glasses',name:'glasses'});
+});
+test('disabled installed skills cannot sneak back through their workspace or home copy',async t=>{
+  const {automationDir,home,register,file}=await skillProfile(t);
+  const workspace=register('home');
+  await file(workspace,'.agents/skills/glasses/SKILL.md',skillMarkdown);
+  await file(home,'.agents/skills/glasses/SKILL.md',skillMarkdown);
+  await file(workspace,'.openbot/skills-lock.json',JSON.stringify({skills:{published:{skillId:skill.id,slug:'glasses',name:'Glasses',enabled:false}}}));
+  await assert.rejects(findGlassesSkill(automationDir,'home',home),/not found/);
+});
+test('skill lookup uses target agent workspace and provider folders only',async t=>{
+  const {automationDir,home,register,file}=await skillProfile(t);
+  const first=register('home');register('other');const claude=register('claude','claude');
+  await file(first,'.opencode/skills/glasses/SKILL.md',skillMarkdown);
+  await file(claude,'.opencode/skills/glasses/SKILL.md',skillMarkdown);
+  assert.equal((await findGlassesSkill(automationDir,'home',home)).id,'workspace:glasses');
+  await assert.rejects(findGlassesSkill(automationDir,'other',home),/not found/);
+  await assert.rejects(findGlassesSkill(automationDir,'claude',home),/not found/);
+});
+test('bridge caches skill references separately for each agent',async t=>{
+  const calls=[];
+  const {call,received}=await fixture(t,{allowedAgents:[],resolveSkill:async agent=>{calls.push(agent);return {...skill,id:`skill-for-${agent}`};}});
+  for(const agent of ['home','other','home'])await call(`/v1/agents/${agent}/messages`,{text:GLASSES_PREFIX+'Check',clientMessageId:`cache-${agent}`});
+  assert.deepEqual(calls,['home','other']);
+  assert.match(received[1].body.text,/skill:skill-for-other/);
+  assert.match(received[2].body.text,/skill:skill-for-home/);
 });

@@ -68,31 +68,31 @@ Use the **Glasses connection** switch to pause or resume. Valid changes save aut
 
 `Home Machine`, `Information Machine`, and `OpenBot` are declared as cold-launch phrases. Configure those aliases to real agents to use them. Other custom aliases are active while the foreground connection is running. After force-stopping the app, open it and reconnect.
 
-## Native Glasses skill reference (host 0.1.1)
+## Native Glasses skill reference (host 0.1.2)
 
-Keep APK **0.1.4**. Create/publish your **Glasses** skill in OpenBot's local skill library, and install it for the agents you use. The host resolves its real `local-skill-…` ID from the latest published bundle in `<OpenBot user data>/local-skills/`. It replaces the APK's exact old file-path hint with the same native tag OpenBot's `$` picker serializes: `@[Glasses](skill:<actual-id>)`. The chat gets the skill tag plus your request, with no extra formatting paragraph or home-file instruction.
+Keep APK **0.1.4**. The host replaces its old file-path hint with the same native skill tag OpenBot's `$` picker sends. It resolves **Glasses** for the target agent using the agent's installed skill lock and supported workspace folders, then shared home skills. It reads `openbot.db` in SQLite read-only mode only to locate that agent's workspace and provider; it does not change the database or skill files. Published local bundles remain a fallback when agent workspace metadata is unavailable.
 
-Update an existing bridge from this repository (or download the updated `host/server.mjs`):
+Update the server file without reinstalling or changing the service, port, or token:
 
 ```sh
-# From the repository directory. Keep the existing service, token, and LAN/port overrides.
-cp host/server.mjs ~/.local/share/openbot-glasses/server.mjs
+# From the repository directory:
+cp host/server.mjs ~/.local/share/openbot-glasses/server.mjs &&
 systemctl --user restart openbot-glasses
 ```
 
-The resolver reads metadata only, without extracting or executing skill files. It uses the same OpenBot profile as `OPENBOT_AUTOMATION_DIR` and requires Python 3, already a host installation prerequisite. The first lookup is cached until service restart; normal skill revisions keep the same ID. There is no extra model call. Publishing a skill does not install it in every agent: use OpenBot's normal skill installation/update controls for those agents.
+Successful skill lookups are cached separately for each agent for 30 seconds. If the skill cannot be resolved, the bridge still delivers the task with the short instruction `Use the Glasses skill for this request.` It never fabricates a native skill ID or rejects a task solely because formatting lookup failed. The authenticated `/health` response lists readiness and the actual reference (or error) separately for each agent. Overall `glassesSkill.ready` is true only when every returned agent has a resolved reference; an agent without a skill no longer blocks anyone's requests.
 
-Missing or duplicate matching skills produce a clear error before the request is forwarded. `/health` reports `glassesSkill.ready` plus the resolved ID/name or discovery error. Only the exact APK-owned prefix is replaced; plain messages and existing native references pass through unchanged. Retry keys are preserved, including retries from older APKs. Requests accepted before the update remain subject to OpenBot's existing deduplication.
+This fixes host 0.1.1, which only inspected the published local library and incorrectly rejected valid requests when Glasses lived in an agent workspace instead. No APK change or new pairing is necessary. The existing URL and token remain in use.
 
-Refine the response style in your actual OpenBot **Glasses** skill. Keep the response contract: first paragraph is the spoken summary (up to 380 characters), a blank line separates longer display detail, and the full answer is shown. No tables or JSON wrapper. Longer display answers are fine. The app performs no second model call for summarization.
+Refine your installed OpenBot **Glasses** skill normally. Keep the response contract: a short first paragraph is spoken (up to 380 characters), a blank line separates longer display detail, and the full answer is shown. Avoid tables and JSON wrappers. No extra model call is made. Install/update the skill for each agent through OpenBot as usual. Disabled installed skills are not silently re-enabled through a home/workspace copy.
 
-`host/install_glasses_skill.py` is the older home-file installation method for host 0.1.0; it is not required when using the native OpenBot skill. The Android app still sends its existing prefix to stay compatible with older hosts, but the updated host removes that prefix before OpenBot sees the message.
+The Android app still sends its old prefix for compatibility with older hosts; host 0.1.2 removes it before forwarding. Only the exact app-owned prefix is changed. Plain messages and existing native references pass through unchanged, and request IDs are preserved for OpenBot's existing deduplication.
 
 ## Why there is a small host service
 
 OpenBot's Local scripts API deliberately listens on loopback and rotates its port and token when OpenBot restarts. The host service rereads those files for each request and exposes only agent discovery, messages, delivery status, pending questions, and question answers behind a separate random token. It never exposes the OpenBot token to the phone.
 
-This does **not** forward an OpenAI-compatible chat envelope. No Visor system prompt, history, tools, acknowledgment-generation request, or diary summary enters the OpenBot chat. OpenBot uses its own tools normally. Host 0.1.1 attaches a native reference to the OpenBot Glasses skill. The companion makes no additional model calls and does not clear agent history.
+This does **not** forward an OpenAI-compatible chat envelope. No Visor system prompt, history, tools, acknowledgment-generation request, or diary summary enters the OpenBot chat. OpenBot uses its own tools normally. Host 0.1.2 attaches a native Glasses skill reference when found, or a brief name-based request if lookup is unavailable. The companion makes no additional model calls and does not clear agent history.
 
 The preview uses the **Local scripts API, not the Team API**. Each agent's main conversation receives the request. Follow-ups return to that same agent; they are not isolated side threads. One active task per agent is permitted by the companion. Avoid simultaneously sending unrelated work to that same main conversation while answering a follow-up. Pending questions are agent-wide; the display identifies the agent and shows the actual question before accepting an answer.
 

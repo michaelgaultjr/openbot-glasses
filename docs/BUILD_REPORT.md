@@ -1,3 +1,11 @@
+# Host 0.1.2 — installed-skill lookup and non-blocking fallback
+
+Fixes the reported 200 agent-list response alongside `glassesSkill.ready=false`. Host 0.1.1 looked only at published local bundles and blocked dispatch when Glasses existed elsewhere. Host 0.1.2 reads the target agent workspace/provider from the OpenBot registry in SQLite read-only mode, uses installed skill IDs or verified workspace/home references, and caches independently per agent for 30 seconds. A lookup failure now falls back to asking for Glasses by name and continues delivery. Health reports each agent separately.
+
+17 host tests pass, with real temporary SQLite registries, skill locks, ZIP bundles and workspace/home skill folders. Coverage includes missing-skill delivery, native references, disabled skills, provider-folder filtering, target-agent isolation, and retry IDs. Android remains 0.1.4; no APK or token/port changes are required. No physical phone or user's server test was performed here.
+
+---
+
 # Host 0.1.1 — native OpenBot skill reference
 
 Android remains 0.1.4 (code 5); no APK reinstall is needed. The host resolves the actual local OpenBot skill named Glasses from published bundle metadata and upgrades the APK-owned instruction prefix to a native skill tag. It preserves request text and idempotency keys, caches successful discovery, retries failed discovery, and exposes readiness through authenticated `/health`. Existing plain messages remain unchanged.

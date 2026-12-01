@@ -77,3 +77,12 @@ The VDK acknowledges voice.reply before the native assistant finishes its own ha
 - Check authenticated `/health`: `glassesSkill.ready` should be true and the ID should match the local skill.
 - Refine/publish the skill using OpenBot, update the agent's installed copy as needed, and send another request. Its ID stays the same; no APK change is required.
 - Retry an unconfirmed request from before the host update: it must keep its original idempotency key and must not repeat accepted work.
+
+
+## Host 0.1.2 regression
+
+- Update only server.mjs and restart the existing user service; preserve port 8788 and its LAN binding if previously configured.
+- Send a harmless task with Glasses installed only in the agent workspace and no local library bundle. It must deliver with a native skill tag.
+- Check authenticated /health: version 0.1.2; agent-specific Glasses readiness and ID are listed.
+- Test an agent with no Glasses skill: delivery must still succeed using the short name-based instruction. No fake native tag is emitted.
+- If modifying/installing skills, allow 30 seconds for the successful-lookup cache to refresh, or restart the bridge.
