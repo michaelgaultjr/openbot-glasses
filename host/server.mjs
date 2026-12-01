@@ -3,13 +3,64 @@ import https from 'node:https';
 import {readFile} from 'node:fs/promises';
 import {timingSafeEqual} from 'node:crypto';
 import {homedir} from 'node:os';
-import {join} from 'node:path';
+import {join, dirname} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 
-// A deliberately narrow transport. No model, prompt rewriting, chat history, or tool translation.
-export function createBridge({automationDir, token, allowedAgents = [], tls, fetchImpl = fetch}) {
+// APK 0.1.4 uses this exact prefix. Replace only this transport-owned instruction, not user prose.
+export const GLASSES_PREFIX='[Glasses: read and apply ~/.agents/skills/glasses/SKILL.md for this turn. If unavailable, lead with a short spoken-summary paragraph, then readable display detail; no tables.]\n\n';
+
+// OpenBot stores locally created skills as <userData>/local-skills/<id>/<revision>/bundle.zip.
+// Read just SKILL.md metadata: never extract archives, execute skill code, or modify OpenBot files.
+const FIND_GLASSES=String.raw`
+import json, pathlib, re, sys, zipfile
+root=pathlib.Path(sys.argv[1])
+found=[]
+for entry in root.iterdir() if root.is_dir() else []:
+    if entry.is_symlink() or not entry.is_dir() or not re.fullmatch(r'local-skill-[0-9a-f-]{36}',entry.name): continue
+    revisions=[p for p in entry.iterdir() if not p.is_symlink() and p.is_dir() and re.fullmatch(r'[1-9][0-9]*',p.name)]
+    if not revisions: continue
+    bundle=max(revisions,key=lambda p:int(p.name))/'bundle.zip'
+    if bundle.is_symlink(): continue
+    try:
+        with zipfile.ZipFile(bundle) as archive:
+            info=archive.getinfo('SKILL.md')
+            if info.file_size>1024*1024: continue
+            with archive.open(info) as stream: text=stream.read(65536).decode('utf-8-sig')
+        header=re.match(r'\A---\s*\r?\n(.*?)\r?\n---(?:\r?\n|$)',text,re.S)
+        name=re.search(r'^name:[ \t]*(.+?)[ \t]*$',header[1],re.M) if header else None
+        if not name: continue
+        value=name[1].strip()
+        if value.startswith('"'): value=json.JSONDecoder().raw_decode(value)[0]
+        elif value.startswith("'"):
+            match=re.match(r"'((?:[^']|'')*)'(?:\s*(?:#.*)?)$",value)
+            if not match: continue
+            value=match[1].replace("''", "'")
+        else: value=re.split(r'\s+#',value,maxsplit=1)[0].strip()
+        if isinstance(value,str) and value.casefold()=='glasses': found.append({'id':entry.name,'name':value})
+    except (OSError,ValueError,KeyError,zipfile.BadZipFile,UnicodeError): continue
+if len(found)!=1:
+    print(json.dumps({'error':'More than one local Glasses skill was found. Keep one published Glasses skill.' if found else 'Glasses was not found in this OpenBot profile\'s local skill library. Create/publish the Glasses skill in OpenBot first.'}))
+else: print(json.dumps(found[0]))
+`;
+
+export async function findGlassesSkill(automationDir) {
+  let stdout;
+  try {({stdout}=await promisify(execFile)('python3',['-c',FIND_GLASSES,join(dirname(automationDir),'local-skills')],{timeout:5000,maxBuffer:8192}));}
+  catch {throw new Error('Could not inspect OpenBot skills. Check Python 3 and read access to this OpenBot profile.');}
+  const result=JSON.parse(stdout);
+  if(result.error)throw new Error(result.error);
+  if(!/^local-skill-[0-9a-f-]{36}$/.test(result.id) || typeof result.name!=='string' || result.name.toLowerCase()!=='glasses')throw new Error('Invalid Glasses skill metadata');
+  return result;
+}
+
+// Narrow transport; the only rewrite upgrades our old Glasses hint to OpenBot's native skill tag.
+export function createBridge({automationDir, token, allowedAgents = [], tls, fetchImpl = fetch, resolveSkill=()=>findGlassesSkill(automationDir)}) {
   if (typeof token !== 'string' || token.length < 32) throw new Error('Bridge token must have at least 32 characters');
   const allowed = new Set(allowedAgents);
+  let skillPromise;
+  const glassesSkill=()=>skillPromise ??= Promise.resolve().then(resolveSkill).catch(error=>{skillPromise=undefined;throw error;});
   function authorized(value) {
     const got = Buffer.from(value || ''), want = Buffer.from(`Bearer ${token}`);
     return got.length === want.length && timingSafeEqual(got, want);
@@ -34,7 +85,8 @@ export function createBridge({automationDir, token, allowedAgents = [], tls, fet
       const path = url.pathname;
       if (path === '/health' && req.method === 'GET') {
         const response = await local('/v1/agents','GET');
-        return reply(response.ok ? 200 : 502, {ok:response.ok, version:'0.1.0'});
+        const glasses=await glassesSkill().then(skill=>({ready:true,...skill}),error=>({ready:false,error:error.message}));
+        return reply(response.ok ? 200 : 502, {ok:response.ok, version:'0.1.1',glassesSkill:glasses});
       }
       const match = /^\/v1\/agents(?:\/([A-Za-z0-9_.:-]+)(?:\/(messages|pending)|\/deliveries\/([A-Za-z0-9_.:-]+)|\/prompts\/([A-Za-z0-9_.:-]+)\/answer))?$/.exec(path);
       if (!match) return reply(404, {error:'Route is not exposed'});
@@ -57,6 +109,16 @@ export function createBridge({automationDir, token, allowedAgents = [], tls, fet
           if (Object.keys(body).some(k => !['text','clientMessageId'].includes(k)) || typeof body.text !== 'string' || !body.text.trim() || body.text.length > 4000 || typeof body.clientMessageId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(body.clientMessageId))
             return reply(400, {error:'Provide text (1–4000 characters) and a stable clientMessageId'});
           body = {text:body.text.trim(), clientMessageId:body.clientMessageId};
+          if(body.text===GLASSES_PREFIX.trim())return reply(400,{error:'The glasses request is empty'});
+          if(body.text.startsWith(GLASSES_PREFIX)) {
+            const request=body.text.slice(GLASSES_PREFIX.length);
+            if(!request.trim())return reply(400,{error:'The glasses request is empty'});
+            let skill;
+            try {skill=await glassesSkill();}
+            catch(error){return reply(400,{error:`Cannot attach the Glasses skill. ${error.message}`});}
+            // Same wire format as selecting a skill in OpenBot's $ picker. Keep the user's text and retry key.
+            body.text=`@[${skill.name}](skill:${skill.id})\n\n${request}`;
+          }
         } else {
           if (Object.keys(body).length !== 1 || !body.answers || typeof body.answers !== 'object' || Array.isArray(body.answers)) return reply(400,{error:'Provide answers'});
           if (!Object.keys(body.answers).length || Object.values(body.answers).some(a => !Array.isArray(a) || !a.length || a.some(v => typeof v !== 'string' || v.length > 4000))) return reply(400,{error:'Invalid answers'});

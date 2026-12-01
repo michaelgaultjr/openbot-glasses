@@ -68,27 +68,31 @@ Use the **Glasses connection** switch to pause or resume. Valid changes save aut
 
 `Home Machine`, `Information Machine`, and `OpenBot` are declared as cold-launch phrases. Configure those aliases to real agents to use them. Other custom aliases are active while the foreground connection is running. After force-stopping the app, open it and reconnect.
 
-## Shared Glasses skill
+## Native Glasses skill reference (host 0.1.1)
 
-On the OpenBot Linux host, as the user who runs OpenBot, run this from the updated repository (or extracted host bundle):
+Keep APK **0.1.4**. Create/publish your **Glasses** skill in OpenBot's local skill library, and install it for the agents you use. The host resolves its real `local-skill-…` ID from the latest published bundle in `<OpenBot user data>/local-skills/`. It replaces the APK's exact old file-path hint with the same native tag OpenBot's `$` picker serializes: `@[Glasses](skill:<actual-id>)`. The chat gets the skill tag plus your request, with no extra formatting paragraph or home-file instruction.
+
+Update an existing bridge from this repository (or download the updated `host/server.mjs`):
 
 ```sh
-python3 host/install_glasses_skill.py
+# From the repository directory. Keep the existing service, token, and LAN/port overrides.
+cp host/server.mjs ~/.local/share/openbot-glasses/server.mjs
+systemctl --user restart openbot-glasses
 ```
 
-This installs `skills/glasses/SKILL.md` to `~/.agents/skills/glasses/SKILL.md`. Edit that one installed file to refine the style for all agents on this host. The installer preserves an existing skill rather than overwriting your edits. No host relay update or restart is needed for this release.
+The resolver reads metadata only, without extracting or executing skill files. It uses the same OpenBot profile as `OPENBOT_AUTOMATION_DIR` and requires Python 3, already a host installation prerequisite. The first lookup is cached until service restart; normal skill revisions keep the same ID. There is no extra model call. Publishing a skill does not install it in every agent: use OpenBot's normal skill installation/update controls for those agents.
 
-Every new request explicitly asks the agent to read that path for the current turn. OpenBot documents this home skill folder as shared across its providers, although individual model compliance still needs a real request check. It may not appear in the desktop Skills panel. If a provider cannot read the file, the short request reference includes a plain-text fallback.
+Missing or duplicate matching skills produce a clear error before the request is forwarded. `/health` reports `glassesSkill.ready` plus the resolved ID/name or discovery error. Only the exact APK-owned prefix is replaced; plain messages and existing native references pass through unchanged. Retry keys are preserved, including retries from older APKs. Requests accepted before the update remain subject to OpenBot's existing deduplication.
 
-Keep the simple response contract when editing: the first paragraph is the spoken summary (up to 380 characters), a blank line separates any longer display detail, and the full natural-text answer is shown. No JSON or transport tags enter the chat. No tables; longer display answers are fine. The app doesn't summarize with a second model call. Legacy answers that begin with code/tables or have no short complete sentence get a generic “response on your display” announcement instead.
+Refine the response style in your actual OpenBot **Glasses** skill. Keep the response contract: first paragraph is the spoken summary (up to 380 characters), a blank line separates longer display detail, and the full answer is shown. No tables or JSON wrapper. Longer display answers are fine. The app performs no second model call for summarization.
 
-The saved outbound request includes the exact skill reference so retries keep both their original message ID and payload. Existing tasks from older APKs keep their original payload. New task text is limited to the bridge's 4,000-character limit minus the small reference; overlong text is rejected before sending.
+`host/install_glasses_skill.py` is the older home-file installation method for host 0.1.0; it is not required when using the native OpenBot skill. The Android app still sends its existing prefix to stay compatible with older hosts, but the updated host removes that prefix before OpenBot sees the message.
 
 ## Why there is a small host service
 
 OpenBot's Local scripts API deliberately listens on loopback and rotates its port and token when OpenBot restarts. The host service rereads those files for each request and exposes only agent discovery, messages, delivery status, pending questions, and question answers behind a separate random token. It never exposes the OpenBot token to the phone.
 
-This does **not** forward an OpenAI-compatible chat envelope. No Visor system prompt, history, tools, acknowledgment-generation request, or diary summary enters the OpenBot chat. OpenBot uses its own tools normally. The only added context is a short, per-turn reference to the editable Glasses skill. The companion makes no additional model calls and does not clear agent history.
+This does **not** forward an OpenAI-compatible chat envelope. No Visor system prompt, history, tools, acknowledgment-generation request, or diary summary enters the OpenBot chat. OpenBot uses its own tools normally. Host 0.1.1 attaches a native reference to the OpenBot Glasses skill. The companion makes no additional model calls and does not clear agent history.
 
 The preview uses the **Local scripts API, not the Team API**. Each agent's main conversation receives the request. Follow-ups return to that same agent; they are not isolated side threads. One active task per agent is permitted by the companion. Avoid simultaneously sending unrelated work to that same main conversation while answering a follow-up. Pending questions are agent-wide; the display identifies the agent and shows the actual question before accepting an answer.
 

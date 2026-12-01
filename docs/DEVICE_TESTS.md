@@ -68,3 +68,12 @@ The VDK acknowledges voice.reply before the native assistant finishes its own ha
 - Install the shared skill, ask for a detailed comparison: no tables; short opening summary spoken, full detail readable. Modify the installed skill's wording preference, then ask a new request and verify the change is picked up. No APK rebuild required.
 - Test an agent without skill access: plain-text fallback remains readable and the first short paragraph is spoken. A legacy table/code response should use the generic announcement instead of reading syntax aloud.
 - Simulate an unconfirmed delivery and retry: same clientMessageId and byte-identical outbound text. Repeat with a persisted task created by 0.1.3: no skill prefix should be retroactively added to its retry.
+
+
+## Host 0.1.1 native skill tag
+
+- Keep APK 0.1.4 and update/restart only the host bridge. Keep the current URL, port and token.
+- With a local OpenBot skill named Glasses published and installed for the target agent, send a harmless request. OpenBot chat should show the native Glasses tag and the request, with no old file-path prefix. The agent should follow the skill's current formatting instructions.
+- Check authenticated `/health`: `glassesSkill.ready` should be true and the ID should match the local skill.
+- Refine/publish the skill using OpenBot, update the agent's installed copy as needed, and send another request. Its ID stays the same; no APK change is required.
+- Retry an unconfirmed request from before the host update: it must keep its original idempotency key and must not repeat accepted work.

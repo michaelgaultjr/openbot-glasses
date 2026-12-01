@@ -1,3 +1,11 @@
+# Host 0.1.1 — native OpenBot skill reference
+
+Android remains 0.1.4 (code 5); no APK reinstall is needed. The host resolves the actual local OpenBot skill named Glasses from published bundle metadata and upgrades the APK-owned instruction prefix to a native skill tag. It preserves request text and idempotency keys, caches successful discovery, retries failed discovery, and exposes readiness through authenticated `/health`. Existing plain messages remain unchanged.
+
+11 host tests pass, including exact native serialization, retry identity, no rewriting of user-quoted hints, missing/ambiguous skills, latest published revision, and concurrent lookup sharing. Discovery fixtures use real ZIP bundles in temporary profiles. Physical OpenBot skill rendering/invocation has not been tested on the user's host; the wire format and local library layout were verified against OpenBot source, including the v0.81.3 tag format.
+
+---
+
 # 0.1.4 preview
 
 Version code 5 wraps response text in native cards, removes Previous/Next controls, and reserves a single Done/Reply action row. Up/down changes text pages; the 20-second input-driven timeout remains.
