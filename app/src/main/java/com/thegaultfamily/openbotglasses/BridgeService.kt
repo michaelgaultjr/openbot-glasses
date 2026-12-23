@@ -22,6 +22,44 @@ class BridgeService:Service() {
     private lateinit var api:Api
     private lateinit var tasks:MutableList<Task>
     private var visor:Visor?=null
+    private var endpoint:PhraseEndpoint?=null
+    private var endpointJob:Job?=null
+    private var lastPhrase:String?=null
+    private var lastPhraseAt=0L
+    private fun routes()=Router.routes(store.aliases,store.primary,store.wake)
+    private fun updateEndpoint() {
+        val enabled=store.primary.isNotBlank() && store.primary in store.aliases.values
+        if(!enabled) {
+            endpoint?.close();endpoint=null;endpointJob?.cancel();endpointJob=null
+            return
+        }
+        if(endpointJob?.isActive==true)return
+        val local=PhraseEndpoint(store.phraseKey) { text -> withContext(Dispatchers.Main.immediate) {
+            val agent=store.primary
+            val clean=text.trim()
+            val now=SystemClock.elapsedRealtime()
+            when {
+                !store.enabled || agent.isBlank() || agent !in store.aliases.values || visor==null ->
+                    "Open OpenBot Glasses and check the primary agent connection."
+                clean.equals(store.wake,true) -> "Say your request after the wake word."
+                lastPhrase==agent+"|"+clean && now-lastPhraseAt<4000 -> "Already received."
+                tasks.any{it.agent==agent && it.active} -> "${store.name(agent)} is still working. Please wait."
+                else -> {
+                    lastPhrase=agent+"|"+clean;lastPhraseAt=now
+                    scope.launch { guarded { submit(agent,clean,acknowledge=false) } }
+                    "Sending to ${store.name(agent)}."
+                }
+            }
+        } }
+        endpoint=local
+        endpointJob=scope.launch {
+            try { local.serve() }
+            catch(e:Exception) {
+                if(e is CancellationException)throw e
+                if(endpoint===local)Live.status.value="Custom wake connection unavailable. Check phone port 18788."
+            } finally { local.close() }
+        }
+    }
     private var connection:Job?=null
     private var configured:Triple<String,String,Map<String,String>>?=null
     private var inputs:Job?=null
@@ -61,7 +99,8 @@ class BridgeService:Service() {
         scope.launch { while (isActive) { poll(); delay(if(tasks.any{it.active})500 else 1500) } }
     }
     private fun reconnect() {
-        val desired=Triple(store.url,store.token,store.aliases)
+        val desired=Triple(store.url,store.token,routes())
+        updateEndpoint()
         // Opening the phone UI or refreshing unchanged agents must not interrupt a reply.
         if(connection?.isActive==true && configured==desired)return
         configured=desired
@@ -214,7 +253,7 @@ class BridgeService:Service() {
         val v=visor ?: return
         if(store.hasVoice(request.id) || !inFlightVoice.add(request.id))return
         try {
-        val routed=Router.choose(request.text,store.aliases)
+        val routed=Router.choose(request.text,routes())
         val message=when {
             routed==null -> "Start with an agent name configured in OpenBot Glasses."
             routed.second.isBlank() -> "Say the agent name followed by your request."
@@ -401,5 +440,5 @@ class BridgeService:Service() {
             text("For a different or written answer, open this question in OpenBot."){style=LayoutStyle.META}
         },actions.toMap(),visit)
     }
-    override fun onDestroy() {forgetDisplay();scope.cancel();visor?.close();Live.status.value="Stopped";super.onDestroy()}
+    override fun onDestroy() {endpoint?.close();forgetDisplay();scope.cancel();visor?.close();Live.status.value="Stopped";super.onDestroy()}
 }

@@ -10,4 +10,9 @@ object Router {
     }
     fun choose(text: String, aliases: Map<String,String>): Pair<String,String>? = aliases.keys.sortedByDescending { it.length }
         .firstNotNullOfOrNull { alias -> strip(text,alias)?.let { aliases.getValue(alias) to it } }
+    fun routes(aliases:Map<String,String>, primary:String, wake:String):Map<String,String> {
+        if(primary.isBlank() || primary !in aliases.values)return aliases
+        require(aliases.none{it.key.equals(wake,true) && it.value!=primary}){"That wake phrase belongs to another agent."}
+        return aliases.filterKeys{!it.equals(wake,true)} + (wake to primary)
+    }
 }

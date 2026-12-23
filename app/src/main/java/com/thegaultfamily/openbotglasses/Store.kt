@@ -32,6 +32,14 @@ class Store(context:Context) {
     private val prefs = context.getSharedPreferences("glasses",Context.MODE_PRIVATE)
     var url:String get()=prefs.getString("url","").orEmpty(); set(value){prefs.edit().putString("url",value.trim().trimEnd('/')).apply()}
     var enabled:Boolean get()=prefs.getBoolean("enabled",false); set(value){prefs.edit().putBoolean("enabled",value).apply()}
+    var primary:String get()=prefs.getString("primary","").orEmpty(); set(value){prefs.edit().putString("primary",value).apply()}
+    var wake:String get()=prefs.getString("wake","Echo") ?: "Echo"; set(value){prefs.edit().putString("wake",value).apply()}
+    val phraseKey:String get() {
+        prefs.getString("phraseKey",null)?.let{return it}
+        val value=UUID.randomUUID().toString()+UUID.randomUUID().toString()
+        check(prefs.edit().putString("phraseKey",value).commit())
+        return value
+    }
     var speak:Boolean get()=prefs.getBoolean("speak",true); set(value){prefs.edit().putBoolean("speak",value).apply()}
     var agents:JSONArray get()=JSONArray(prefs.getString("agents","[]")); set(value){prefs.edit().putString("agents",value.toString()).apply()}
     var disabledAgents:Set<String>
