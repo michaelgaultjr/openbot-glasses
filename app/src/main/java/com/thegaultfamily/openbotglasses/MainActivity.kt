@@ -117,7 +117,8 @@ class MainActivity:ComponentActivity() {
         val history=card(root,"Requests & responses")
         history.addView(label("Requests use each agent’s main conversation. Follow-ups stay with that agent. Approvals and private questions must be reviewed in OpenBot.",13,dim))
         taskBox=column();history.addView(taskBox)
-        root.addView(label("Preview 0.2.0 • Visor VDK 0.1.3",12,dim))
+        val installedVersion=packageManager.getPackageInfo(packageName,0).versionName.orEmpty()
+        root.addView(label("OpenBot Glasses $installedVersion • Visor VDK 0.1.3",12,dim))
         renderAgents();renderTasks()
         fun hostChanged(){
             hostSave?.cancel()
