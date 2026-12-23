@@ -13,7 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Visor's custom phrase provider. Never forward history, model instructions or tool definitions. */
-internal class PhraseEndpoint(private val key:String, private val dispatch:suspend (String)->String) {
+internal class PhraseEndpoint(private val key:String, private val wake:()->String={"Echo"}, private val report:(String)->Unit={}, private val dispatch:suspend (String)->String) {
     companion object {
         const val PORT=18788
         const val URL="http://127.0.0.1:18788/v1"
@@ -74,7 +74,7 @@ internal class PhraseEndpoint(private val key:String, private val dispatch:suspe
             headers[name]=header.substringAfter(':').trim()
         }
         if("origin" in headers || headers["host"]!="127.0.0.1:$PORT")return send(403)
-        if(!MessageDigest.isEqual(headers["authorization"].orEmpty().toByteArray(),"Bearer $key".toByteArray()))return send(401)
+        if(!MessageDigest.isEqual(headers["authorization"].orEmpty().toByteArray(),"Bearer $key".toByteArray())){report("Phrase key rejected");return send(401)}
         if(request[0]=="GET" && request[1]=="/v1/models")return send(200,JSONObject().put("object","list")
             .put("data",JSONArray().put(JSONObject().put("id",MODEL).put("object","model").put("owned_by","openbot"))))
         if(request[0]!="POST" || request[1]!="/v1/chat/completions")return send(404)
@@ -84,7 +84,7 @@ internal class PhraseEndpoint(private val key:String, private val dispatch:suspe
         val bytes=ByteArray(length)
         java.io.DataInputStream(input).readFully(bytes)
         val body=try {JSONObject(String(bytes,Charsets.UTF_8))}catch(_:Exception){return send(400)}
-        val result=try { completion(body) } catch(e:CancellationException){throw e} catch(_:Exception){return send(400)}
+        val result=try { completion(body) } catch(e:CancellationException){throw e} catch(_:Exception){report("Unsupported phrase request");return send(400)}
         send(200,result)
     }
 
@@ -106,13 +106,22 @@ internal class PhraseEndpoint(private val key:String, private val dispatch:suspe
         val text=when(content) {
             is String -> content
             is JSONArray -> (0 until content.length()).map { content.getJSONObject(it) }.map {
-                if(it.optString("type")!="text")return say("Please ask by voice without a photo or audio attachment.")
+                if(it.optString("type")!="text"){
+                    report("Attachment received • use transcript mode")
+                    return say("Please use text transcription in Visor. What would you like me to do?")
+                }
                 it.getString("text")
             }.joinToString(" ")
             else -> error("Missing text")
         }.trim()
-        require(text.length in 1..GlassesFormat.maxRequestLength)
-        val receipt=dispatch(text)
+        val clean=Router.phraseText(text,wake())
+        if(clean.isBlank()){
+            report("Wake word only • listening requested")
+            return say("What would you like me to do?")
+        }
+        if(clean.length>GlassesFormat.maxRequestLength)return say("Please shorten that request.")
+        val receipt=dispatch(clean)
+        report(receipt)
         val tools=body.optJSONArray("tools")
         val canEnd=tools!=null && (0 until tools.length()).any {
             tools.optJSONObject(it)?.optJSONObject("function")?.optString("name")=="end_conversation"

@@ -27,6 +27,10 @@ class BridgeService:Service() {
     private var lastPhrase:String?=null
     private var lastPhraseAt=0L
     private fun routes()=Router.routes(store.aliases,store.primary,store.wake)
+    private fun reportVoice(source:String,result:String) {
+        val time=java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.US).format(java.util.Date())
+        Live.voice.value="$time • $source • $result"
+    }
     private fun updateEndpoint() {
         val enabled=store.primary.isNotBlank() && store.primary in store.aliases.values
         if(!enabled) {
@@ -34,14 +38,13 @@ class BridgeService:Service() {
             return
         }
         if(endpointJob?.isActive==true)return
-        val local=PhraseEndpoint(store.phraseKey) { text -> withContext(Dispatchers.Main.immediate) {
+        val local=PhraseEndpoint(store.phraseKey,{store.wake},{reportVoice("Phrase server",it)}) { text -> withContext(Dispatchers.Main.immediate) {
             val agent=store.primary
             val clean=text.trim()
             val now=SystemClock.elapsedRealtime()
             when {
                 !store.enabled || agent.isBlank() || agent !in store.aliases.values || visor==null ->
                     "Open OpenBot Glasses and check the primary agent connection."
-                clean.equals(store.wake,true) -> "Say your request after the wake word."
                 lastPhrase==agent+"|"+clean && now-lastPhraseAt<4000 -> "Already received."
                 tasks.any{it.agent==agent && it.active} -> "${store.name(agent)} is still working. Please wait."
                 else -> {
@@ -253,10 +256,11 @@ class BridgeService:Service() {
         val v=visor ?: return
         if(store.hasVoice(request.id) || !inFlightVoice.add(request.id))return
         try {
-        val routed=Router.choose(request.text,routes())
+        val routed=Router.voice(request.text,store.aliases,store.primary,store.wake,request.phrase)
+        val listen=routed!=null && routed.second.isBlank()
         val message=when {
             routed==null -> "Start with an agent name configured in OpenBot Glasses."
-            routed.second.isBlank() -> "Say the agent name followed by your request."
+            listen -> "What would you like me to do?"
             tasks.any{it.agent==routed.first && it.active} -> "${store.name(routed.first)} already has a request in progress. Wait for the answer, or review a pending question in OpenBot."
             routed.second.trim().length>GlassesFormat.maxRequestLength -> "That request is too long. Please shorten it."
             // Complete the original native interaction, not a separate unsolicited speech turn.
@@ -264,8 +268,9 @@ class BridgeService:Service() {
         }
         // Return the native turn immediately, before HTTP dispatch. Visor owns actual mic/session closure.
         val replyStarted=SystemClock.elapsedRealtime()
-        withTimeout(10000){v.voice.reply(request,message,listen=false)}
-        Log.i("OpenBotGlasses", "VDK voice reply accepted in ${SystemClock.elapsedRealtime()-replyStarted} ms; listen=false")
+        reportVoice("VDK",if(listen)"Wake word only • listening requested" else message)
+        withTimeout(10000){v.voice.reply(request,message,listen=listen)}
+        Log.i("OpenBotGlasses", "VDK voice reply accepted in ${SystemClock.elapsedRealtime()-replyStarted} ms; listen=$listen")
         store.rememberVoice(request.id)
         if(routed!=null && routed.second.isNotBlank() && routed.second.trim().length<=GlassesFormat.maxRequestLength && tasks.none{it.agent==routed.first && it.active}) submit(routed.first,routed.second,acknowledge=false)
         } finally {inFlightVoice.remove(request.id)}

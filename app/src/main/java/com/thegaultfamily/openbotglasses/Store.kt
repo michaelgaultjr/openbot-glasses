@@ -24,6 +24,7 @@ data class Task(val id:String, val agent:String, val name:String, val text:Strin
         j.getString("status"),j.optString("delivery"),j.optString("answer"),j.optString("error"),j.getLong("created"),j.optBoolean("announced"),j.optString("requestText",j.getString("text"))) }
 }
 object Live {
+    val voice = MutableStateFlow("No voice request received this session")
     val status = MutableStateFlow("Stopped")
     val revision = MutableStateFlow(0L)
     fun changed() { revision.value++ }

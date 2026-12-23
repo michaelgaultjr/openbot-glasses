@@ -62,6 +62,8 @@ class MainActivity:ComponentActivity() {
         root.addView(label("Your agents.\nOne request away.",30,Color.WHITE,true))
         root.addView(label("Name an agent. Send a task. Read answers on your Display.",15,dim))
         status=label(Live.status.value,14,mint);root.addView(status)
+        val lastVoice=label(Live.voice.value,13,dim);root.addView(lastVoice)
+        lifecycleScope.launch {Live.voice.collect{lastVoice.text=it}}
         val setup=card(root,"OpenBot host")
         setup.addView(label("Run the included host service on the computer running OpenBot. Enter its address and pairing token below.",14,dim))
         url=input("Host URL",store.url);setup.addView(url)
