@@ -199,3 +199,6 @@ test('bridge caches skill references separately for each agent',async t=>{
   assert.match(received[1].body.text,/skill:skill-for-other/);
   assert.match(received[2].body.text,/skill:skill-for-home/);
 });
+
+// Exercise the outbound phone relay from the existing host transport CI job.
+await import('../link/relay.test.mjs')
