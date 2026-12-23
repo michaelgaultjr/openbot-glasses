@@ -1,3 +1,9 @@
+# OpenBot Link 0.4 preview
+
+[Install the relay, authorize Visor MCP tools and configure the optional Qwen proxy](link/README.md). Current builds use OpenBot Link. The sections below describe older packages.
+
+---
+
 # OpenBot Listener 0.3.0
 
 Current builds monitor tasks submitted through Visor’s OpenBot MCP grant and deliver optional spoken updates. [Setup, timing, privacy and agent instructions](docs/LISTENER.md). No separate host script is required.
