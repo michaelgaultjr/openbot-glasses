@@ -19,6 +19,7 @@ class ListenerActivity:ComponentActivity(){
     private lateinit var url:EditText
     private lateinit var key:EditText
     private lateinit var toggle:Button
+    private lateinit var fast:Switch
     private lateinit var status:TextView
     private lateinit var agentList:LinearLayout
     private lateinit var results:LinearLayout
@@ -37,7 +38,7 @@ class ListenerActivity:ComponentActivity(){
     private fun fail(msg:String){Live.status.value=msg;refresh()}
     private fun refresh(){
         toggle.text=if(store.enabled)"Pause listener" else "Connect and listen"
-        toggle.isEnabled=true
+        toggle.isEnabled=true;fast.isEnabled=!store.enabled
         url.isEnabled=!store.enabled;key.isEnabled=!store.enabled
     }
     private fun connect(){
@@ -49,7 +50,7 @@ class ListenerActivity:ComponentActivity(){
         if(secret.isEmpty() || runCatching{TaskClient.validate(address)}.isFailure){
             fail("Enter the full MCP URL and key. Use HTTPS or a private network.");return
         }
-        toggle.isEnabled=false;url.isEnabled=false;key.isEnabled=false
+        fast.isEnabled=false;toggle.isEnabled=false;url.isEnabled=false;key.isEnabled=false
         lifecycleScope.launch {
             Live.status.value="Checking task access…"
             try {
@@ -65,8 +66,10 @@ class ListenerActivity:ComponentActivity(){
                 store.url=address;store.token=secret;store.agents=agents;render()
                 Live.status.value="Checking Visor…"
                 val v=withTimeoutOrNull(10000){Visor.connect(this@ListenerActivity)}?:error("Visor unavailable")
-                val allowed=try{v.scopes().containsAll(listenerScopes)}finally{v.close()}
-                if(allowed)start()else grant.launch(listenerScopes)
+                inboxPrefs().edit().putBoolean("fast",fast.isChecked).apply()
+                val wanted=if(fast.isChecked)listenerScopes+Scope.CONVERSATIONS else listenerScopes
+                val allowed=try{v.scopes().containsAll(wanted)}finally{v.close()}
+                if(allowed)start()else grant.launch(wanted)
             }catch(e:CancellationException){throw e}
             catch(e:Exception){fail(if(e is ListenerProblem)e.message.orEmpty() else if(Live.status.value.contains("Visor"))"Open Visor and check permissions." else "Could not verify MCP. Check the address, network and Tasks permission.")}
         }
@@ -82,11 +85,19 @@ class ListenerActivity:ComponentActivity(){
         root.addView(label("Agent updates",29,Color.WHITE,true))
         status=label("",16,mint);root.addView(status)
         val audio=label("",14,dim);root.addView(audio)
+        val timing=label("",13,dim);root.addView(timing)
+        lifecycleScope.launch{turnTiming.collect{timing.text=it}}
         val config=card(root,"OpenBot MCP")
         config.addView(label("Use the same URL and key as Visor. Use a dedicated connection for glasses so other tasks stay private. Changing connections clears local history.",14,dim))
         url=input("MCP URL",store.url).apply{inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI;setSingleLine(true)}
         key=input("MCP key",store.token,true).apply{isSaveEnabled=false}
         config.addView(url);config.addView(key)
+        fast=Switch(this).apply{
+            text="Check after Visor answers";setTextColor(Color.WHITE)
+            isChecked=inboxPrefs().getBoolean("fast",false)
+        }
+        config.addView(fast)
+        config.addView(label("Optional. Requires Visor conversation access. The listener uses turn timing and discards conversation text. Otherwise it checks every 3 seconds.",13,dim))
         toggle=button("Connect and listen"){connect()};config.addView(toggle)
         val agents=card(root,"Spoken updates")
         agents.addView(Switch(this).apply{

@@ -8,12 +8,14 @@ import com.macedonga.visor.kit.Visor
 import com.macedonga.visor.kit.protocol.Link
 import com.macedonga.visor.kit.protocol.Scope
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 internal val listenerScopes=setOf(Scope.STATE,Scope.VOICE)
+internal val turnTiming=MutableStateFlow("")
 internal fun Context.inboxPrefs()=getSharedPreferences("receipts",Context.MODE_PRIVATE)
 internal fun Context.inbox()=Inbox(JSONObject(inboxPrefs().getString("snapshot","{}")!!))
 internal fun agentNames(store:Store)=store.agents.objects().associate{it.getString("id") to it.getString("name")}
@@ -21,6 +23,8 @@ internal fun agentNames(store:Store)=store.agents.objects().associate{it.getStri
 class ListenerService:Service(){
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     private val audio=Mutex()
+    private val wake=Channel<Unit>(Channel.CONFLATED)
+    private var turns:Job?=null
     private lateinit var store:Store
     private lateinit var box:Inbox
     private var visor:Visor?=null
@@ -67,6 +71,20 @@ class ListenerService:Service(){
             try {
                 val v=withTimeoutOrNull(10000){Visor.connect(this@ListenerService)}?:error("No Visor")
                 visor=v
+                if(inboxPrefs().getBoolean("fast",false) && Scope.CONVERSATIONS in v.scopes()){
+                    turns=scope.launch{
+                        try {
+                            turnTiming.value="Fast checks on"
+                            v.assistant.turns.collect { turn ->
+                                // Treat the event as a wake signal. Do not persist or forward its content.
+                                val ms=System.currentTimeMillis()-turn.time
+                                turnTiming.value="Last Visor turn • ${ms.coerceAtLeast(0)} ms to answer event"
+                                wake.trySend(Unit)
+                            }
+                        }catch(e:CancellationException){throw e}
+                        catch(_:Exception){turnTiming.value="Fast checks unavailable • polling"}
+                    }
+                }
                 v.glasses.status.collect {
                     val connected=it.link==Link.CONNECTED && it.worn!=false && it.folded!=true
                     if(connected!=ready || !connected)Live.voice.value=if(connected)"Glasses ready" else "Waiting for glasses"
@@ -74,14 +92,14 @@ class ListenerService:Service(){
                 }
             } catch(e:CancellationException){throw e}
             catch(_:Exception){Live.voice.value="Waiting for Visor • check voice and status access"}
-            finally {ready=false;visor?.close();visor=null}
+            finally {turns?.cancel();ready=false;visor?.close();visor=null}
             delay(5000)
         }
     }
     private suspend fun play(item:JSONObject?,automatic:Boolean)=audio.withLock {
         if(!ready || visor==null){Live.voice.value="Connect and wear your glasses first";return@withLock}
         if(automatic && (!store.speak || item==null || !item.optBoolean("queued") || item.getString("agent") in store.disabledAgents))return@withLock
-        val words=item?.let{box.speech(it)}?:"OpenBot audio is ready."
+        val words=item?.let{box.speech(it,automatic)}?:"OpenBot audio is ready."
         if(item!=null){item.put("queued",false);save()}
         try{
             val started=android.os.SystemClock.elapsedRealtime()
@@ -131,7 +149,12 @@ class ListenerService:Service(){
                         save()
                     }
                     backoff=3000L
-                    delay(if(pending.isEmpty())3000L else if(pending.size==1 && pending.first().getString("state") in setOf("running","queued","starting"))300L else 1800L)
+                    val interval=when {
+                        pending.isEmpty() -> if(turns?.isActive==true)15000L else 3000L
+                        pending.size==1 && pending.first().getString("state") in setOf("running","queued","starting") -> 300L
+                        else -> 1800L
+                    }
+                    withTimeoutOrNull(interval){wake.receive()}
                 }
             }catch(e:CancellationException){throw e}
             catch(e:Exception){
@@ -140,5 +163,5 @@ class ListenerService:Service(){
             }
         }
     }
-    override fun onDestroy(){scope.cancel();Live.status.value="Paused";Live.voice.value="";super.onDestroy()}
+    override fun onDestroy(){scope.cancel();turnTiming.value="";Live.status.value="Paused";Live.voice.value="";super.onDestroy()}
 }

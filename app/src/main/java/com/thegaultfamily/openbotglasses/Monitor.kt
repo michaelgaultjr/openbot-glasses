@@ -18,7 +18,7 @@ internal class TaskClient(private val url:String,private val key:String) {
         fun validate(url:String) {
             val u=URI(url)
             require(u.host!=null && u.userInfo==null && u.fragment==null && u.query==null)
-            if(u.scheme!="https") Api.validateUrl("http://"+u.rawAuthority).also{ require(u.scheme=="http") }
+            if(u.scheme!="https") { require(u.scheme=="http"); Api.validateUrl("http://"+u.rawAuthority) }
         }
         fun unpack(body:JSONObject):JSONObject {
             if(body.has("error"))throw ListenerProblem("MCP rejected the request. Check the endpoint and task permission.")
@@ -97,19 +97,26 @@ internal class Inbox(val data:JSONObject=JSONObject()) {
         item.put("state",state)
         if(state in terminal) {
             item.put("pending",false).put("observedMs",(System.currentTimeMillis()-item.optLong("found")).coerceAtLeast(0L))
-            if(!response.isNull("answer"))item.put("answer",response.getString("answer").take(16000))
+            if(state=="completed" && !response.isNull("answer")) {
+                // One optional directive, only at the start of a final answer. No executable actions.
+                val raw=response.getString("answer").trimStart()
+                val marker=Regex("""^\[(speak|alert|silent)\](?:\s+|$)""",RegexOption.IGNORE_CASE).find(raw)
+                item.put("mode",marker?.groupValues?.get(1)?.lowercase()?:"speak")
+                item.put("answer",raw.drop(marker?.value?.length?:0).take(16000))
+            }
         }
         if(state in terminal || state=="waiting_for_person") {
             if(item.optString("handled")!=state) {
-                item.put("handled",state).put("queued",speak)
+                item.put("handled",state).put("queued",speak && item.optString("mode")!="silent")
             }
         } else {
             item.remove("handled")
             item.remove("queued")
         }
     }
-    fun speech(item:JSONObject):String {
+    fun speech(item:JSONObject,automatic:Boolean=true):String {
         val name=item.getString("name").take(70)
+        if(automatic && item.optString("mode")=="alert")return "$name has an update. Check OpenBot."
         return when(val state=item.getString("state")){
             "completed" -> if(item.optString("answer").isBlank())"$name finished. Check OpenBot for details."
                 else GlassesFormat.spoken(item.getString("answer"))?.let{"$name. $it"}?:"$name finished. Check OpenBot for details."

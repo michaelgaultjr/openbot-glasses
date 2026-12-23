@@ -1,3 +1,11 @@
+# OpenBot Listener 0.3.0
+
+Current builds monitor tasks submitted through Visor’s OpenBot MCP grant and deliver optional spoken updates. [Setup, timing, privacy and agent instructions](docs/LISTENER.md). No separate host script is required.
+
+---
+
+## Legacy bridge documentation for 0.2.x
+
 # OpenBot Glasses
 
 An Android companion for **Visor + Meta Ray-Ban Display**, routing named voice requests to your OpenBot agents. Independent project; not affiliated with Meta, Visor, or OpenBot.

@@ -73,4 +73,21 @@ class MonitorTest {
             assertEquals(listOf("initialize","notifications/initialized","list_agents","list_tasks","wait_for_task","get_task_result"),calls)
         }finally{server.stop(0)}
     }
+
+    @Test fun agentCanReduceSpeechButCannotOverrideMute(){
+        fun result(text:String,enabled:Boolean):JSONObject {
+            val box=Inbox()
+            box.discover(listOf(row("a","running")),names,emptySet())
+            return box.items.single().also{box.update(it,row("a","completed").put("answer",text),enabled)}
+        }
+        val silent=result("[silent] Archived.",true)
+        assertFalse(silent.getBoolean("queued"))
+        assertEquals("Archived.",silent.getString("answer"))
+        assertFalse(result("[speak] Done.",false).getBoolean("queued"))
+        val alert=result("[alert] Private.",true)
+        assertTrue(alert.getBoolean("queued"))
+        assertFalse(Inbox().speech(alert).contains("Private"))
+        assertEquals("Echo. Private.",Inbox().speech(alert,false))
+        assertEquals("speak",result("Use [silent] here",true).getString("mode"))
+    }
 }
