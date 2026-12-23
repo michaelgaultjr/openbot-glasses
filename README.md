@@ -2,7 +2,11 @@
 
 An Android companion for **Visor + Meta Ray-Ban Display**, routing named voice requests to your OpenBot agents. Independent project; not affiliated with Meta, Visor, or OpenBot.
 
-**Preview 0.1.5.** The app and host service need a real-device acceptance test before everyday use. No changes to Visor or OpenBot are required. This is a task dispatcher, not a replacement conversational model.
+**Preview 0.2.0.** The app and host service need a real-device acceptance test before everyday use. No changes to Visor or OpenBot are required. This is a task dispatcher, not a replacement conversational model.
+
+## Custom wake phrase
+
+[Set up Echo and your primary OpenBot agent](docs/ECHO.md). The app can answer Visor's custom phrase server on the phone, while “Hey Meta” still handles ordinary requests and named agents. Pick your primary under **Primary assistant**. The phone-only server uses its own key. It forwards only the latest request. Results in later OpenBot turns require a follow-up.
 
 ## What it does
 
@@ -70,7 +74,7 @@ No APK reinstall or re-pairing is needed for host-only updates.
 
 ## Install the APK
 
-Install `openbot-glasses-0.1.5-preview.apk` on the Android phone that runs Visor. The preview uses debug signing and requires Android 12 or later.
+Install `openbot-glasses-0.2.0-preview.apk` on the Android phone that runs Visor. The preview uses debug signing and requires Android 12 or later.
 
 1. Enter the host URL, such as `http://10.10.100.100:8788`, and its token.
 2. Agents load automatically after valid connection details are entered. **Refresh agents** checks again. Check or uncheck agents to choose which are accessible. Voice names default to their agent names; alternate names are comma separated.
@@ -114,7 +118,7 @@ Model processing time is unchanged. The app removes the extra model and prompt-t
 
 ## Build and test
 
-Use JDK 21, Android SDK platform 37.0 and build tools 37.0.0. Gradle is pinned by the wrapper; Android Gradle plugin 9.4.1, Kotlin 2.4.20, and Visor kit 0.1.2 are pinned in the build.
+Use JDK 21, Android SDK platform 37.0 and build tools 37.0.0. Gradle is pinned by the wrapper; Android Gradle plugin 9.4.1, Kotlin 2.4.20, and Visor kit 0.1.3 are pinned in the build.
 
 ```sh
 node --test host/server.test.mjs
