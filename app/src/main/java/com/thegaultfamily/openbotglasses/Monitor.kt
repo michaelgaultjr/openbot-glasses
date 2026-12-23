@@ -62,6 +62,9 @@ internal class TaskClient(private val url:String,private val key:String) {
         rpc("notifications/initialized",JSONObject(),true)
         return call("list_agents").getJSONArray("agents")
     }
+    suspend fun submitChat(agent:String,message:String,id:String):JSONObject {
+        return call("send_chat_message",JSONObject().put("agentId",agent).put("text",message).put("requestId",id))
+    }
     private suspend fun call(name:String,args:JSONObject=JSONObject())=
         unpack(rpc("tools/call",JSONObject().put("name",name).put("arguments",args)))
     suspend fun recent(offset:Int)=call("list_tasks",JSONObject().put("offset",offset).put("limit",50)).getJSONArray("tasks")

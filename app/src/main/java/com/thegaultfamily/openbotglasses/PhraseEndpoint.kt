@@ -13,7 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Visor's custom phrase provider. Never forward history, model instructions or tool definitions. */
-internal class PhraseEndpoint(private val key:String, private val wake:()->String={"Echo"}, private val report:(String)->Unit={}, private val dispatch:suspend (String)->String) {
+internal class PhraseEndpoint(private val key:String, private val wake:()->String={"Echo"}, private val report:(String)->Unit={}, private val gateway:PhoneGateway?=null, private val dispatch:suspend (String)->String) {
     companion object {
         const val PORT=18788
         const val URL="http://127.0.0.1:18788/v1"
@@ -75,15 +75,29 @@ internal class PhraseEndpoint(private val key:String, private val wake:()->Strin
         }
         if("origin" in headers || headers["host"]!="127.0.0.1:$PORT")return send(403)
         if(!MessageDigest.isEqual(headers["authorization"].orEmpty().toByteArray(),"Bearer $key".toByteArray())){report("Phrase key rejected");return send(401)}
+        val link=gateway
+        if(request[0]=="GET" && request[1]=="/v1/models" && link!=null)return send(200,link.models())
         if(request[0]=="GET" && request[1]=="/v1/models")return send(200,JSONObject().put("object","list")
             .put("data",JSONArray().put(JSONObject().put("id",MODEL).put("object","model").put("owned_by","openbot"))))
-        if(request[0]!="POST" || request[1]!="/v1/chat/completions")return send(404)
+        val mcp=link!=null && request[1]=="/mcp"
+        if(mcp && request[0]!="POST")return send(405)
+        if(request[0]!="POST" || (!mcp && request[1]!="/v1/chat/completions"))return send(404)
         if("transfer-encoding" in headers || headers["content-type"]?.substringBefore(';')?.trim()!="application/json")return send(415)
         val length=headers["content-length"]?.toIntOrNull() ?: return send(411)
-        if(length !in 1..1048576)return send(413)
+        if(length !in 1..8388608)return send(413)
         val bytes=ByteArray(length)
         java.io.DataInputStream(input).readFully(bytes)
         val body=try {JSONObject(String(bytes,Charsets.UTF_8))}catch(_:Exception){return send(400)}
+        if(link!=null) {
+            val answer=try { if(mcp)link.mcp(body) else link.chat(body) }
+            catch(e:CancellationException){throw e}
+            catch(e:Exception){report("Gateway failed • check server settings");return send(502)}
+            if(answer==null){
+                socket.getOutputStream().write("HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                return
+            }
+            return send(200,answer)
+        }
         val result=try { completion(body) } catch(e:CancellationException){throw e} catch(_:Exception){report("Unsupported phrase request");return send(400)}
         send(200,result)
     }

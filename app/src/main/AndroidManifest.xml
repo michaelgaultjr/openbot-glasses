@@ -4,12 +4,12 @@
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
-    <application android:label="OpenBot Listener" android:theme="@style/AppTheme"
+    <application android:label="OpenBot Link" android:theme="@style/AppTheme"
         android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:fullBackupContent="false"
         android:usesCleartextTraffic="true" android:icon="@mipmap/ic_launcher">
-        <activity android:name=".ListenerActivity" android:exported="true" android:launchMode="singleTop">
+        <activity android:name=".LinkActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>
-        <service android:name=".ListenerService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+        <service android:name=".LinkService" android:exported="false" android:foregroundServiceType="connectedDevice" />
     </application>
 </manifest>

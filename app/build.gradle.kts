@@ -3,11 +3,11 @@ android {
     namespace = "com.thegaultfamily.openbotglasses"
     compileSdk = 37
     defaultConfig {
-        applicationId = "com.thegaultfamily.openbotglasses.listener"
+        applicationId = "com.thegaultfamily.openbotglasses.link"
         minSdk = 31
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.3.0-preview"
+        versionCode = 11
+        versionName = "0.4.0-preview"
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
