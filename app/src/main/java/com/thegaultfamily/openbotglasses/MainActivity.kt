@@ -100,11 +100,12 @@ class MainActivity:ComponentActivity() {
             } }
         }
         visorCard.addView(connectionToggle)
-        visorCard.addView(label("Say “Hey Meta, Home Machine please turn on the car.” A short spoken receipt confirms dispatch. Replies pop up automatically. Swipe up/down through long answers; say “Hey Meta” and the agent name again to follow up. Dismiss closes the Display. The view closes after 20 seconds without input.",14,dim))
+        visorCard.addView(label("Say “Hey Meta, Home Machine please turn on the car.” Visor uses glasses status to detect a display. Spoken summaries work on either pair. Swipe up/down through long answers; say “Hey Meta” and the agent name again to follow up. Dismiss closes the Display. The view closes after 20 seconds without input.",14,dim))
         visorCard.addView(Switch(this).apply {
-            text="Speak response summaries";setTextColor(Color.WHITE);isChecked=store.speak
+            text="Speak progress and response summaries";setTextColor(Color.WHITE);isChecked=store.speak
             setOnCheckedChangeListener{_,value->store.speak=value}
         })
+        visorCard.addView(button("Test glasses audio"){audioCommand("testAudio")})
         val quick=card(root,"Try a request")
         agentSpinner=Spinner(this);quick.addView(agentSpinner)
         val request=input("What should the agent do?","");quick.addView(request)
@@ -256,6 +257,10 @@ class MainActivity:ComponentActivity() {
         override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){}
         override fun afterTextChanged(s:Editable?){action()}
     })}
+    private fun audioCommand(action:String,id:String?=null) {
+        if(!store.enabled){message("Turn on Glasses connection first.");return}
+        startForegroundService(command(action).putExtra("id",id))
+    }
     private fun renderTasks(){
         if(!::taskBox.isInitialized)return
         taskBox.removeAllViews();val tasks=store.tasks().asReversed()
@@ -265,6 +270,7 @@ class MainActivity:ComponentActivity() {
             taskBox.addView(label(task.text,14,dim))
             if(task.answer.isNotBlank())taskBox.addView(label(task.answer,15,Color.WHITE))
             if(task.error.isNotBlank())taskBox.addView(label(task.error,14,Color.rgb(255,185,135)))
+            if(!task.active)taskBox.addView(button("Read aloud"){audioCommand("read",task.id)})
             taskBox.addView(button("Open on Display"){startForegroundService(command("show").putExtra("id",task.id))})
             if(task.status=="unconfirmed")taskBox.addView(button("Retry same request"){startForegroundService(command("retry").putExtra("id",task.id))})
             if(!task.active && store.aliases.containsValue(task.agent) && tasks.firstOrNull{it.agent==task.agent}?.id==task.id)taskBox.addView(button("Follow up with ${task.name}"){

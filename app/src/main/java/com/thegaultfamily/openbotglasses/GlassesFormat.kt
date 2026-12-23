@@ -25,4 +25,18 @@ internal object GlassesFormat {
         val end=Regex("[.!?](?:\\s|$)").findAll(prose.take(381)).lastOrNull()?.range?.first
         return end?.let{prose.substring(0,it+1)}
     }
+
+    fun progress(name:String,status:String):String? = when(status) {
+        "sending" -> "Still sending your request."
+        "queued" -> "Your request is queued."
+        "starting","running" -> "${name.take(80)} is working on it."
+        else -> null
+    }
+
+    fun readback(name:String,answer:String):String {
+        val agent=name.take(80)
+        val summary=spoken(answer)
+        return if(summary==null)"$agent has a response. Check OpenBot Glasses on your phone."
+            else "$agent: $summary"
+    }
 }

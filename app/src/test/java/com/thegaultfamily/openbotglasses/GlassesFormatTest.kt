@@ -31,4 +31,15 @@ class GlassesFormatTest {
     @Test fun codeTablesAndEmptyAnswersAreNotSpoken() {
         for(text in listOf("", "| Name | Value |", "```json\n{}\n```", "{\"status\":\"done\"}"))assertNull(GlassesFormat.spoken(text))
     }
+    @Test fun audioOnlySummaryFitsVisorAndOmitsDetails() {
+        assertEquals("Echo: Done.",GlassesFormat.readback("Echo","Done.\n\nLong details."))
+        assertTrue(GlassesFormat.readback("a".repeat(300),"b".repeat(380)).length<=500)
+        assertTrue(GlassesFormat.readback("Echo","| table |").contains("phone"))
+    }
+    @Test fun progressOnlyDescribesKnownInFlightStates() {
+        assertTrue(GlassesFormat.progress("Echo","queued")!!.contains("queued"))
+        assertTrue(GlassesFormat.progress("Echo","running")!!.contains("working"))
+        for(status in listOf("complete","failed","unconfirmed","cancelled"))
+            assertNull(GlassesFormat.progress("Echo",status))
+    }
 }
