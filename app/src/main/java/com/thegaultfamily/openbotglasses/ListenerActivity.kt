@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import com.macedonga.visor.kit.RequestScopes
 import com.macedonga.visor.kit.Visor
+import com.macedonga.visor.kit.protocol.Scope
 import kotlinx.coroutines.*
 
 class ListenerActivity:ComponentActivity(){
