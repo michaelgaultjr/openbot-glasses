@@ -29,6 +29,9 @@ class LinkActivity : ComponentActivity() {
     private lateinit var find: Button
     private lateinit var status: TextView
     private lateinit var connection: LinearLayout
+    private lateinit var bridgeBox: LinearLayout
+    private lateinit var bridgeUrl: EditText
+    private lateinit var bridgeKey: EditText
     private lateinit var quickBox: LinearLayout
     private lateinit var api: EditText
     private lateinit var apiKey: EditText
@@ -53,7 +56,7 @@ class LinkActivity : ComponentActivity() {
         }
         scroll.addView(root)
         setContentView(scroll)
-        root.addView(label("OPENBOT   /   LINK     0.7", 12, mint, true))
+        root.addView(label("OPENBOT   /   LINK     0.8", 12, mint, true))
         root.addView(label("Agent servers", 28, Color.WHITE, true))
         status = label(Live.state.value, 15, mint)
         root.addView(status)
@@ -68,6 +71,11 @@ class LinkActivity : ComponentActivity() {
         connection.addView(find)
         list = column()
         root.addView(list)
+        bridgeBox = card(root)
+        bridgeBox.addView(label("Reply bridge", 18, Color.WHITE, true))
+        bridgeBox.addView(label("Use your existing Linux OpenBot Glasses bridge with Local scripts enabled. Link reads delivery results only. Independent WCS announcements can still play.", 14))
+        bridgeUrl = field(bridgeBox, "Bridge base URL including port, without /v1", config.bridgeUrl)
+        bridgeKey = field(bridgeBox, "Bridge token · separate from MCP", config.bridgeKey, secret = true)
         quickBox = card(root)
         quickBox.addView(label("Quick response model", 18, Color.WHITE, true))
         quickBox.addView(label("Only checked agents use this server. It receives requests, tool results and photos. Use a trusted endpoint such as your own oMLX server.", 14))
@@ -93,6 +101,7 @@ class LinkActivity : ComponentActivity() {
     }
 
     private fun snapshot() = config.copy(agents = cards.map { it.settings() },
+        bridgeUrl = bridgeUrl.text.toString().trim().trimEnd('/'), bridgeKey = bridgeKey.text.toString().trim(),
         assistant = QuickSettings(api.text.toString().trim().trimEnd('/'), model.text.toString().trim(),
             apiKey.text.toString().trim(), vision.text.toString().trim()))
 
@@ -168,6 +177,9 @@ class LinkActivity : ComponentActivity() {
         start.isEnabled = !busy
         start.text = if (running) "Stop and edit" else "Save and start servers"
         cards.forEach { it.refresh(edit, running) }
+        bridgeBox.visibility = if (!running && cards.any { it.waits() }) View.VISIBLE else View.GONE
+        bridgeUrl.isEnabled = edit
+        bridgeKey.isEnabled = edit
         quickBox.visibility = if (!running && cards.any { it.usesQuick() }) View.VISIBLE else View.GONE
         listOf(api, apiKey, model, vision).forEach { it.isEnabled = edit }
     }
@@ -177,6 +189,10 @@ class LinkActivity : ComponentActivity() {
         private val on = CheckBox(this@LinkActivity)
         private val details = column()
         private val quick = CheckBox(this@LinkActivity)
+        private val lead = SeekBar(this@LinkActivity)
+        private val leadLabel = label("", 14)
+        private val waitLabel = label("", 15, mint)
+        private val slider = SeekBar(this@LinkActivity)
         private val quickHint = label("", 13)
         private val replace = CheckBox(this@LinkActivity)
         private val editor = column()
@@ -203,6 +219,28 @@ class LinkActivity : ComponentActivity() {
             quick.isSaveEnabled = false
             details.addView(quick)
             details.addView(quickHint)
+            details.addView(waitLabel)
+            slider.max = 40
+            slider.progress = agent.windowMs / 250
+            slider.isSaveEnabled = false
+            slider.contentDescription = "Response window in quarter seconds"
+            slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) { if (fromUser) controls() }
+                override fun onStartTrackingTouch(bar: SeekBar) {}
+                override fun onStopTrackingTouch(bar: SeekBar) {}
+            })
+            details.addView(slider)
+            details.addView(leadLabel)
+            lead.max = 20
+            lead.progress = agent.leadMs / 50
+            lead.isSaveEnabled = false
+            lead.contentDescription = "Echo head start in 50 millisecond steps"
+            lead.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) { if (fromUser) controls() }
+                override fun onStartTrackingTouch(bar: SeekBar) {}
+                override fun onStopTrackingTouch(bar: SeekBar) {}
+            })
+            details.addView(lead)
             quick.setOnCheckedChangeListener { _, _ -> controls() }
             replace.text = "Custom instructions"
             replace.setTextColor(Color.WHITE)
@@ -231,10 +269,18 @@ class LinkActivity : ComponentActivity() {
             panel.visibility = if (running && !on.isChecked) View.GONE else View.VISIBLE
             details.visibility = if (on.isChecked) View.VISIBLE else View.GONE
             on.isEnabled = edit
+            val race = slider.progress > 0 && quick.isChecked
+            lead.isEnabled = edit
+            lead.visibility = if (race && !running) View.VISIBLE else View.GONE
+            leadLabel.visibility = if (race) View.VISIBLE else View.GONE
+            leadLabel.text = "Echo head start · " + minOf(lead.progress * 50, slider.progress * 250) + " ms"
+            slider.isEnabled = edit
+            slider.visibility = if (running) View.GONE else View.VISIBLE
+            waitLabel.text = if (slider.progress == 0) "Response window · Off" else "Response window · " + (slider.progress / 4.0) + " s"
             quick.isEnabled = edit
             quick.visibility = if (running) View.GONE else View.VISIBLE
             quickHint.text = when {
-                !quick.isChecked -> "Direct to OpenBot · receipt only"
+                !quick.isChecked -> "Direct to OpenBot"
                 running -> "Quick response · " + config.assistant.model
                 else -> "Configure the model below. Use this URL as a voice provider for Visor tools."
             }
@@ -244,8 +290,9 @@ class LinkActivity : ComponentActivity() {
             prompt.isEnabled = edit
             preview()
         }
+        fun waits() = on.isChecked && slider.progress > 0
         fun usesQuick() = on.isChecked && quick.isChecked
-        fun settings() = agent.copy(enabled = on.isChecked, quick = quick.isChecked, replace = replace.isChecked, instructions = prompt.text.toString())
+        fun settings() = agent.copy(enabled = on.isChecked, quick = quick.isChecked, windowMs = slider.progress * 250, leadMs = lead.progress * 50, replace = replace.isChecked, instructions = prompt.text.toString())
     }
 
     private fun copy(title: String, value: String) {

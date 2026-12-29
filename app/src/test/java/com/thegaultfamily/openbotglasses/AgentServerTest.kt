@@ -39,7 +39,7 @@ class AgentServerTest {
     @Test fun separatePortsAndCredentials() = runBlocking {
         val sent = CopyOnWriteArrayList<String>()
         val servers = listOf(echo, second).map { cfg ->
-            AgentServer(cfg) { agent, text, _ -> sent.add("$agent $text"); true }.also { it.bind() }
+            AgentServer(cfg) { agent, text, _, _ -> sent.add("$agent $text"); Delivery() }.also { it.bind() }
         }
         val jobs = servers.map { launch(Dispatchers.IO) { it.serve() } }
         val a = servers[0].port
@@ -63,7 +63,7 @@ class AgentServerTest {
 
     @Test fun noRetryOnAmbiguousDelivery() = runBlocking {
         var count = 0
-        val server = AgentServer(echo) { _, _, _ -> count++; error("connection lost") }
+        val server = AgentServer(echo) { _, _, _, _ -> count++; error("connection lost") }
         try {
             repeat(2) { assertTrue(server.submit(request(echo, "go")).contains("confirm")) }
             assertEquals(1, count)

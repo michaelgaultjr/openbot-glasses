@@ -15,7 +15,7 @@ class QuickAssistantTest {
     private val config = QuickSettings("https://example.com/v1", "quick")
     private val echo = AgentSettings("echo", "Echo", 0, enabled = true, replace = true, instructions = "@[glasses](skill:test)", quick = true)
     private val sent = mutableListOf<String>()
-    private val dispatch: suspend (String) -> String = { sent.add(it); "Sent." }
+    private val dispatch: Dispatch = { text, _ -> sent.add(text); "" }
     private fun tool(name: String, args: String = "{}") = JSONObject().put("type", "function")
         .put("function", JSONObject().put("name", name).put("arguments", args))
     private fun ask(user: String, vararg names: String) = JSONObject().put("model", echo.model)
@@ -109,7 +109,7 @@ class QuickAssistantTest {
         result(body,quick.respond(body,dispatch).tool!!,"camera failed")
         assertTrue(quick.respond(body,dispatch).words.contains("didn't get"))
         assertTrue(sent.isEmpty())
-        assertEquals("Unconfirmed",quick.respond(ask("Check email")) { "Unconfirmed" }.words)
+        assertEquals("Unconfirmed",quick.respond(ask("Check email")) { _, _ -> "Unconfirmed" }.words)
     }
 
     @Test fun modelFlagsAndVoiceEndpoint() = runBlocking {
@@ -123,7 +123,7 @@ class QuickAssistantTest {
         }
         host.start()
         val settings = config.copy(url = "http://127.0.0.1:" + host.address.port + "/v1")
-        val server = AgentServer(echo, quick = QuickAssistant(echo,settings)) { _, text, _ -> sent.add(text); true }
+        val server = AgentServer(echo, quick = QuickAssistant(echo,settings)) { _, text, _, _ -> sent.add(text); Delivery() }
         server.bind()
         val job = launch(Dispatchers.IO) { server.serve() }
         try {

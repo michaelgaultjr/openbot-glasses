@@ -40,7 +40,8 @@ class LinkService : Service() {
         try {
             val config = store.load()
             for (agent in config.active()) {
-                val client = OpenBotClient(config.url, config.key)
+                val bridge = if (agent.windowMs > 0) ReplyBridge(config.bridgeUrl, config.bridgeKey) else null
+                val client = OpenBotClient(config.url, config.key, bridge, agent.windowMs, agent.leadMs)
                 val report: (String) -> Unit = { state -> Live.receipts.update { it + (agent.id to state) } }
                 val quick = if (agent.quick) QuickAssistant(agent, config.assistant, report) else null
                 val server = AgentServer(agent, report, quick, client::deliver)

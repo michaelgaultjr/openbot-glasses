@@ -20,7 +20,7 @@ internal class AgentServer(
     private val agent: AgentSettings,
     private val status: (String) -> Unit = {},
     private val quick: QuickAssistant? = null,
-    private val deliver: suspend (String, String, String) -> Boolean
+    private val deliver: suspend (String, String, String, Draft?) -> Delivery
 ) : java.io.Closeable {
     private val socket = ServerSocket()
     private val slots = Semaphore(4)
@@ -60,22 +60,22 @@ internal class AgentServer(
     internal suspend fun submit(body: JSONObject): String {
         require(body.getString("model") == agent.model)
         val message = MessagePolicy.compose(agent, body.getJSONArray("messages"))
-        return dispatch(message)
+        return dispatch(message, null).ifEmpty { "Sent." }
     }
 
-    private suspend fun dispatch(message: String): String {
+    private suspend fun dispatch(message: String, draft: Draft?): String {
         require(message.length in 1..32000)
         return mutex.withLock {
             val hash = MessageDigest.getInstance("SHA-256").digest(message.toByteArray())
             if (hash.contentEquals(previous) && System.nanoTime() - completed < 5_000_000_000L)
                 return@withLock receipt
-            val accepted = try { deliver(agent.id, message, UUID.randomUUID().toString()) }
+            val accepted = try { deliver(agent.id, message, UUID.randomUUID().toString(), draft) }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { false }
-            receipt = if (accepted) "Sent." else "I couldn’t confirm delivery. Check OpenBot before repeating."
+            catch (_: Exception) { null }
+            receipt = if (accepted != null) accepted.answer.orEmpty() else "I couldn’t confirm delivery. Check OpenBot before repeating."
             previous = hash
             completed = System.nanoTime()
-            status(if (accepted) "Accepted" else "Unconfirmed")
+            status(accepted?.status ?: "Unconfirmed")
             receipt
         }
     }

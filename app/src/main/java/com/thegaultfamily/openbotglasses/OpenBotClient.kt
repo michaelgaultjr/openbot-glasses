@@ -13,7 +13,8 @@ import java.util.concurrent.TimeUnit
 
 internal class SetupError(message: String) : Exception(message)
 
-internal class OpenBotClient(private val url: String, private val key: String) {
+internal class OpenBotClient(private val url: String, private val key: String,
+    private val bridge: ReplyBridge? = null, private val windowMs: Int = 0, private val leadMs: Int = 350) {
     companion object {
         private val http = OkHttpClient.Builder().callTimeout(14, TimeUnit.SECONDS)
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
@@ -84,7 +85,7 @@ internal class OpenBotClient(private val url: String, private val key: String) {
     suspend fun connect(): JSONArray {
         session = null
         val hello = rpc("initialize", JSONObject().put("protocolVersion", version)
-            .put("clientInfo", JSONObject().put("name", "openbot-link").put("version", "0.7.0"))
+            .put("clientInfo", JSONObject().put("name", "openbot-link").put("version", "0.8.0"))
             .put("capabilities", JSONObject()))
         version = hello.getJSONObject("result").getString("protocolVersion")
         rpc("notifications/initialized", JSONObject(), true)
@@ -93,7 +94,7 @@ internal class OpenBotClient(private val url: String, private val key: String) {
 
     // One instance per server. AgentServer serializes submissions, including initialization.
     private var ready = false
-    suspend fun deliver(agent: String, message: String, id: String): Boolean {
+    suspend fun deliver(agent: String, message: String, id: String, draft: Draft?): Delivery {
         try {
             if (!ready) {
                 val rows = connect()
@@ -102,10 +103,12 @@ internal class OpenBotClient(private val url: String, private val key: String) {
                 } }) throw SetupError("Agent is no longer available.")
                 ready = true
             }
-            val result = call("send_chat_message", JSONObject().put("agentId", agent)
-                .put("text", message).put("requestId", id))
-            return !result.isNull("messageId") && result.optString("messageId").isNotBlank() &&
-                !result.optString("messageId").equals("null", ignoreCase = true)
+            return raceReply(windowMs, leadMs, draft, send = {
+                call("send_chat_message", JSONObject().put("agentId", agent)
+                    .put("text", message).put("requestId", id))
+            }, read = { receipt, remaining ->
+                bridge?.awaitReply(agent, receipt, remaining) ?: Delivery()
+            })
         } catch (e: Exception) {
             ready = false
             throw e

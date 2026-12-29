@@ -48,9 +48,6 @@ internal class QuickModel(private val config: QuickSettings) {
                 .post(body.toString().toRequestBody("application/json".toMediaType())).build()
             val call = http.newCall(req)
             call.timeout().timeout(if (picture) 22L else 7L, TimeUnit.SECONDS)
-            call.execute().use { response ->
-                check(response.isSuccessful)
-                JSONObject(response.body!!.string()).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
-            }
+            JSONObject(call.readTextAsync()).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
         }
 }
