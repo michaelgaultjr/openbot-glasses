@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit
 internal data class QuickSettings(
     val url: String = "", val model: String = "", val key: String = "", val vision: String = ""
 ) {
+    val visionId get() = vision.ifBlank { model }
     fun json() = JSONObject().put("url", url).put("model", model).put("key", key).put("vision", vision)
     companion object {
         fun parse(data: JSONObject) = QuickSettings(data.optString("url"), data.optString("model"),
@@ -38,10 +39,11 @@ internal class QuickModel(private val config: QuickSettings) {
         withContext(Dispatchers.IO) {
             val messages = JSONArray().put(JSONObject().put("role","system").put("content",system))
                 .put(JSONObject().put("role","user").put("content",content))
-            val model = if (picture && config.vision.isNotBlank()) config.vision else config.model
+            val model = if (picture) config.visionId else config.model
             val body = JSONObject().put("model",model).put("messages",messages).put("stream",false)
                 .put("temperature",0).put("max_tokens",if (picture) 450 else if (tools == null) 230 else 128)
                 .put("reasoning_effort","none").put("chat_template_kwargs",JSONObject().put("enable_thinking",false))
+            if (picture) body.put("tool_choice", "none")
             if (tools != null && tools.length() > 0) body.put("tools",tools).put("parallel_tool_calls",false)
             val req = Request.Builder().url(config.url.trimEnd('/') + "/chat/completions")
                 .apply { if (config.key.isNotBlank()) header("Authorization","Bearer " + config.key) }

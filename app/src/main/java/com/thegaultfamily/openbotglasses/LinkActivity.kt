@@ -56,7 +56,7 @@ class LinkActivity : ComponentActivity() {
         }
         scroll.addView(root)
         setContentView(scroll)
-        root.addView(label("OPENBOT   /   LINK     0.8", 12, mint, true))
+        root.addView(label("OPENBOT   /   LINK     0.8.1", 12, mint, true))
         root.addView(label("Agent servers", 28, Color.WHITE, true))
         status = label(Live.state.value, 15, mint)
         root.addView(status)
@@ -91,6 +91,9 @@ class LinkActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             Live.receipts.collect { receipts -> cards.forEach { it.receipt.text = receipts[it.agent.id].orEmpty() } }
+        }
+        lifecycleScope.launch {
+            Live.photos.collect { photos -> cards.forEach { it.showPhoto(photos[it.agent.id].orEmpty()) } }
         }
         if (store.enabled) startForegroundService(Intent(this, LinkService::class.java))
     }
@@ -198,6 +201,9 @@ class LinkActivity : ComponentActivity() {
         private val editor = column()
         private val prompt: EditText
         private val summary = label("", 14)
+        private val photoLine = label("", 13, muted)
+        private val probeResult = label("", 13, mint)
+        private val probe = button("Test vision") { testVision() }
         val receipt = label(Live.receipts.value[agent.id].orEmpty(), 13, mint)
         init {
             on.text = agent.name
@@ -252,10 +258,35 @@ class LinkActivity : ComponentActivity() {
             prompt.hint = "Paste a skill reference or write instructions"
             details.addView(summary)
             details.addView(receipt)
+            details.addView(photoLine)
+            details.addView(probe)
+            details.addView(probeResult)
+            showPhoto(Live.photos.value[agent.id].orEmpty())
             on.setOnCheckedChangeListener { _, _ -> controls() }
             replace.setOnCheckedChangeListener { _, _ -> controls() }
             prompt.doAfterTextChanged { preview() }
         }
+        fun showPhoto(line: String) {
+            photoLine.text = if (line.isBlank()) "" else "Last camera request\n$line"
+            photoLine.visibility = if (line.isBlank()) View.GONE else View.VISIBLE
+        }
+
+        private fun testVision() {
+            if (!store.enabled || !quick.isChecked) return
+            val target = config.assistant
+            probe.isEnabled = false
+            probeResult.text = "Sending a generated number image to " + target.visionId + "…"
+            lifecycleScope.launch {
+                try {
+                    val ok = VisionProbe.test(target)
+                    probeResult.text = if (ok) "Passed · " + target.visionId + " read the image."
+                        else "Could not verify the number. Check the vision model and image support."
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { probeResult.text = VisionInput.failure(e) }
+                finally { probe.isEnabled = true }
+            }
+        }
+
         private fun preview() {
             val prefix = prompt.text.toString().trim()
             summary.text = when {
@@ -277,6 +308,9 @@ class LinkActivity : ComponentActivity() {
             slider.isEnabled = edit
             slider.visibility = if (running) View.GONE else View.VISIBLE
             waitLabel.text = if (slider.progress == 0) "Response window · Off" else "Response window · " + (slider.progress / 4.0) + " s"
+            probe.visibility = if (running && quick.isChecked) View.VISIBLE else View.GONE
+            probeResult.visibility = probe.visibility
+            if (!running) probeResult.text = ""
             quick.isEnabled = edit
             quick.visibility = if (running) View.GONE else View.VISIBLE
             quickHint.text = when {

@@ -12,8 +12,9 @@ internal data class VoiceReply(val words: String, val tool: JSONObject? = null)
 
 internal class QuickAssistant(
     private val agent: AgentSettings,
-    config: QuickSettings,
+    private val config: QuickSettings,
     private val report: (String) -> Unit = {},
+    private val photoStatus: (String) -> Unit = {},
     private val infer: suspend (String, Any, JSONArray?, Boolean) -> JSONObject = QuickModel(config)::run
 ) {
     private val lock = Mutex()
@@ -42,7 +43,7 @@ internal class QuickAssistant(
         )
         private val reads = setOf("messages","notifications","recent_calls")
         private val complex = Regex("""\b(?:analy[sz]e|explain|identify|compare|research|draft|summari[sz]e|investigate|figure out|tell me (?:what|why|how)|ask echo|remind me|and then)\b""", RegexOption.IGNORE_CASE)
-        private val visual = Regex("""\b(?:what(?:'s| is| are) (?:(?:this|that|these|those)(?=\s*(?:[?!.,]|$))|in front of me|i looking at)|what am i (?:seeing|looking at|holding|wearing)|(?:read|look at|identify|describe|scan|translate) (?:this|that|these|the sign|the label)|what do you see|what can you see|through my glasses)\b""", RegexOption.IGNORE_CASE)
+        private val visual = Regex("""\b(?:what(?:'s| is| are) (?:(?:this|that|these|those)(?=\s*(?:[?!.,]|$))|in front of me|i looking at)|what am i (?:seeing|looking(?: at|(?=\s*[?!.]*$))|holding|wearing)|(?:read|look at|identify|describe|scan|translate) (?:this|that|these|the sign|the label)|what do you see|what can you see|through my glasses)\b""", RegexOption.IGNORE_CASE)
         private val friendly = Regex("""^(?:hey meta[ ,]+)?(?:(?:could|can|would|will) you )?(?:please )?""")
         private val ack = Regex("""(?i)^(?:i['’]ll (?:check|look|find|work|review|see|get|figure|take|pass|follow|help|think|dig|keep|remember|note|save|track|handle|do|ask|make|put|start|research|read|compare|investigate)\b[^.!?;:\n]{0,67}|on it|got it|let me (?:check|look|see|find|take|review)\b[^.!?;:\n]{0,64})[.!]?$""")
         private const val plan = "You are a quick voice dispatcher. Thinking is off. Use one offered Visor tool only for a direct phone or glasses command or to collect context. Use look_at_view for questions requiring sight, never take_photo for analysis. Never call someone merely mentioned. Otherwise say ONLY a short first-person acknowledgment of the exact request, like I'll check your email. Never answer, reason aloud, repeat private details, claim completion, or call another agent. Another agent will do the work."
@@ -51,6 +52,7 @@ internal class QuickAssistant(
     }
 
     private fun newCall(turn: Turn, name: String, args: JSONObject, done: VoiceReply? = null): VoiceReply {
+        if (name == "look_at_view") photoStatus("Requested the camera view from Visor…")
         val id = "call_" + UUID.randomUUID()
         if (pending.size >= 24) pending.remove(pending.keys.first())
         pending[id] = Pending(turn, name, System.nanoTime(), done)
@@ -71,28 +73,17 @@ internal class QuickAssistant(
         return result
     }
 
-    private fun image(row: JSONObject): JSONObject? {
-        val parts = row.optJSONArray("content") ?: return null
-        var photo: JSONObject? = null
-        for (i in 0 until parts.length()) {
-            val part = parts.getJSONObject(i)
-            when (part.optString("type")) {
-                "text" -> Unit
-                "image_url" -> {
-                    val url = part.getJSONObject("image_url").getString("url")
-                    require(photo == null && (url.startsWith("data:image/jpeg;base64,") || url.startsWith("data:image/png;base64,")))
-                    photo = part
-                }
-                else -> throw Refused("Unsupported input_audio. Use text transcription.")
-            }
-        }
-        return photo
+    private fun image(row: JSONObject): JSONObject? = try {
+        VisionInput.current(row)
+    } catch (e: Refused) {
+        photoStatus(e.reason)
+        throw e
     }
 
     private fun words(row: JSONObject): String {
         val parts = row.optJSONArray("content") ?: return row.getString("content")
         return (0 until parts.length()).map { parts.getJSONObject(it) }
-            .filter { it.optString("type") == "text" }.joinToString("\n") { it.getString("text") }
+            .filter { it.optString("type") in setOf("text","input_text") }.joinToString("\n") { it.getString("text") }
     }
 
     private suspend fun ask(prompt: String, content: Any, tools: JSONArray? = null, picture: Boolean = false): JSONObject? =
@@ -118,9 +109,23 @@ internal class QuickAssistant(
 
     private suspend fun see(turn: Turn, photo: JSONObject, dispatch: Dispatch): VoiceReply {
         report("Reading the photo…")
-        val content = JSONArray().put(JSONObject().put("type","text").put("text",turn.user)).put(photo)
-        val facts = spoken(ask(describe, content, picture = true)).take(3200)
-        if (facts.isBlank()) return VoiceReply("I couldn't read the photo. Check the vision model in Link.")
+        val caption = VisionInput.info(photo) + " → " + config.visionId
+        photoStatus("$caption · sending")
+        val started = System.nanoTime()
+        val facts = try {
+            VisionInput.answer(infer(describe, VisionInput.content(turn.user, photo), null, true)).take(3200)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            photoStatus(caption + " · " + VisionInput.failure(e))
+            report("Vision request failed")
+            return VoiceReply("Link received the photo, but the vision request failed.")
+        }
+        if (facts.isBlank()) {
+            photoStatus("$caption · model returned no usable text")
+            report("No description")
+            return VoiceReply("The vision model received a request but returned no description.")
+        }
+        photoStatus(caption + " · model replied in " + ((System.nanoTime()-started)/1_000_000L) + " ms")
         return handoff(turn, "I'll take a look.", dispatch, "Camera observations: $facts")
     }
 
@@ -128,7 +133,18 @@ internal class QuickAssistant(
         item.reply?.let { return it }
         val turn = item.turn
         if (item.name == "look_at_view") {
-            if (photo == null) return VoiceReply("I didn't get a photo. Please try again.")
+            if (photo == null) {
+                val why = when {
+                    result.contains("already made",true) -> "Visor already tried the camera."
+                    result.contains("no photo arrived",true) -> "Visor waited for the glasses. No photo arrived."
+                    result.contains("closed",true) -> "Glasses closed the request before the photo arrived."
+                    result.contains("photo is attached",true) -> "Visor reported a photo but sent no image part."
+                    else -> "Visor camera tool returned no image."
+                }
+                photoStatus(why)
+                report("Camera request failed")
+                return VoiceReply("I didn't get a photo. " + why)
+            }
             return see(turn, photo, dispatch)
         }
         val data = result.take(5000)
@@ -158,7 +174,12 @@ internal class QuickAssistant(
         val action = wanted?.takeIf { !needsView || it in reads }
         if (photo != null && action == null) return see(turn, photo, dispatch)
         if (action != null && action !in turn.tools) return VoiceReply("That action isn't available from Visor.")
-        if (needsView && action == null && "look_at_view" !in turn.tools) return VoiceReply("I don't have a view. Try saying look at this with the camera enabled.")
+        if (needsView && action == null && "look_at_view" !in turn.tools) {
+            val reason = VisionInput.absent(messages)
+            photoStatus(reason)
+            report("No current photo")
+            return VoiceReply("I don't have a view. " + reason)
+        }
         if (agent.windowMs > 0 && action == null && !needsView) {
             return handoff(turn, "On it.", dispatch)
         }
@@ -200,13 +221,15 @@ internal class QuickAssistant(
         val tool = when {
             last.optString("role") == "tool" -> last
             index > 0 && messages.getJSONObject(index - 1).optString("role") == "tool" &&
-                last.optString("role") == "user" && words(last).startsWith("[Visor:") -> messages.getJSONObject(index - 1)
+                last.optString("role") == "user" && (words(last).startsWith("[Visor:") ||
+                    (words(last).isBlank() && VisionInput.hasPhoto(last))) -> messages.getJSONObject(index - 1)
             else -> null
         }
         if (tool != null) {
             val item = pending[tool.getString("tool_call_id")] ?: throw Refused("Expired tool result.")
             item.reply?.let { return@withLock it }
-            val reply = afterTool(item, tool.getString("content"), if (tool !== last) image(last) else null, dispatch)
+            val picture = if (item.name == "look_at_view") image(last) ?: image(tool) else null
+            val reply = afterTool(item, words(tool), picture, dispatch)
             item.reply = reply
             return@withLock reply
         }

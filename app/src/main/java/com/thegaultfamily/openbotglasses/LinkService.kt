@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.update
 
 internal object Live {
     val state = MutableStateFlow("Stopped")
+    val photos = MutableStateFlow<Map<String, String>>(emptyMap())
     val receipts = MutableStateFlow<Map<String, String>>(emptyMap())
 }
 
@@ -36,6 +37,7 @@ class LinkService : Service() {
             .setOnlyAlertOnce(true).setLocalOnly(true).setOngoing(true).build())
         if (!store.enabled) { stopSelf(); return }
         Live.receipts.value = emptyMap()
+        Live.photos.value = emptyMap()
         var binding = 0
         try {
             val config = store.load()
@@ -43,8 +45,12 @@ class LinkService : Service() {
                 val bridge = if (agent.windowMs > 0) ReplyBridge(config.bridgeUrl, config.bridgeKey) else null
                 val client = OpenBotClient(config.url, config.key, bridge, agent.windowMs, agent.leadMs)
                 val report: (String) -> Unit = { state -> Live.receipts.update { it + (agent.id to state) } }
-                val quick = if (agent.quick) QuickAssistant(agent, config.assistant, report) else null
-                val server = AgentServer(agent, report, quick, client::deliver)
+                val photo: (String) -> Unit = { state ->
+                    val stamp = java.time.LocalTime.now().withNano(0).toString()
+                    Live.photos.update { it + (agent.id to "$stamp · $state") }
+                }
+                val quick = if (agent.quick) QuickAssistant(agent, config.assistant, report, photo) else null
+                val server = AgentServer(agent, report, quick, photo, client::deliver)
                 servers.add(server)
                 binding = agent.port
                 server.bind()

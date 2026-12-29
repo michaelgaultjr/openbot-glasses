@@ -145,4 +145,46 @@ class QuickAssistantTest {
             assertFalse(payload.toString().contains("skill:test"))
         } finally { server.close(); job.cancelAndJoin(); host.stop(0) }
     }
+
+    @Test fun absentPhotoDiagnosticsNeverReuseEarlierFrames() = runBlocking {
+        val traces = mutableListOf<String>()
+        val quick = QuickAssistant(echo,config,photoStatus={ traces.add(it) }) { _,_,_,_ -> error("Unexpected inference") }
+        val input = ask("What am I looking?")
+        val rows = input.getJSONArray("messages")
+        rows.getJSONObject(1).put("content",photo("Earlier question"))
+        rows.put(JSONObject().put("role","assistant").put("content","old"))
+        rows.put(JSONObject().put("role","user").put("content","What am I looking?"))
+        assertTrue(quick.respond(input,dispatch).words.contains("past photo"))
+        assertTrue(traces.single().contains("not reused"))
+        val miss = ask("What am I looking at?")
+        miss.getJSONArray("messages").getJSONObject(0).put("content","The photo from the glasses did not arrive. The glasses have a camera killswitch on.")
+        quick.respond(miss,dispatch)
+        assertTrue(traces.last().contains("camera flag"))
+        val tool = ask("Read this sign", "look_at_view")
+        result(tool,quick.respond(tool,dispatch).tool!!,"no photo arrived from the glasses")
+        quick.respond(tool,dispatch)
+        assertTrue(traces.last().contains("waited"))
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun pictureInToolResultAndCombinedAudio() = runBlocking {
+        val quick = QuickAssistant(echo,config) { _,content,_,picture ->
+            assertTrue(picture)
+            assertFalse(content.toString().contains("audio"))
+            JSONObject().put("content","Blue.")
+        }
+        val body = ask("Read this sign","look_at_view")
+        val tool = quick.respond(body,dispatch).tool!!
+        val response = JSONObject().put("role","tool").put("tool_call_id",tool.getString("id"))
+            .put("content",photo("attached"))
+        body.getJSONArray("messages").put(response)
+        quick.respond(body,dispatch)
+        assertTrue(sent.single().contains("Read this sign"))
+        val mixed = ask("ignored")
+        mixed.getJSONArray("messages").getJSONObject(1).put("content",photo("Describe the light")
+            .put(JSONObject().put("type","input_audio").put("input_audio","not forwarded")))
+        quick.respond(mixed,dispatch)
+        assertTrue(sent.last().contains("Describe the light"))
+        assertEquals(2, sent.size)
+    }
 }

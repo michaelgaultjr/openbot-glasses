@@ -20,6 +20,7 @@ internal class AgentServer(
     private val agent: AgentSettings,
     private val status: (String) -> Unit = {},
     private val quick: QuickAssistant? = null,
+    private val photo: (String) -> Unit = {},
     private val deliver: suspend (String, String, String, Draft?) -> Delivery
 ) : java.io.Closeable {
     private val socket = ServerSocket()
@@ -126,12 +127,19 @@ internal class AgentServer(
         if ("transfer-encoding" in headers || headers["content-type"]?.substringBefore(';')?.trim() != "application/json")
             return reject(415)
         val length = headers["content-length"]?.toIntOrNull() ?: return reject(411)
-        if (length !in 1..8388608) return reject(413)
+        if (length !in 1..8388608) {
+            photo("Request exceeds 8 MiB. Try a new Visor conversation.")
+            return reject(413, "Request exceeds 8 MiB")
+        }
         val bytes = ByteArray(length)
         DataInputStream(input).readFully(bytes)
         val body = try { JSONObject(String(bytes, Charsets.UTF_8)) } catch (_: Exception) { return reject(400) }
         val answer = try {
             require(body.getString("model") == agent.model)
+            if (quick == null && VisionInput.hasPhoto(body.optJSONArray("messages")?.let { it.optJSONObject(it.length()-1) })) {
+                photo("Image received. Enable Quick response and choose a vision model.")
+                throw Refused("Enable Quick response for image questions in Link.")
+            }
             quick?.respond(body, ::dispatch) ?: VoiceReply(submit(body))
         }
             catch (e: CancellationException) { throw e }
