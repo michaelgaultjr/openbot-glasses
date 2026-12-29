@@ -1,4 +1,4 @@
-# OpenBot Link · 0.8.1 preview
+# OpenBot Link · 0.8.2 preview
 
 Run a local OpenAI-compatible Chat Completions server for each OpenBot agent you choose on Android 12 or later. Every server has its own loopback port, model ID, API key and optional instructions.
 
@@ -9,6 +9,8 @@ Choose **Quick response** to let an OpenAI-compatible model prepare a brief ackn
 There is no Visor login or SDK, phone tool server, Linux relay or WCS connection in Link. The optional response window looks up the exact delivery through the Linux OpenBot Glasses bridge. Configure late spoken replies separately on the OpenBot side.
 
 For a camera question, check **Last camera request** on the agent card. **Test vision** sends a generated JPEG to the configured model without using the glasses or contacting OpenBot. [Troubleshoot a missing photo](link/README.md#check-a-missing-photo).
+
+Use **Export settings** before switching test builds. [Import a password-protected backup](link/README.md#export-and-import-settings) to restore all server URLs, credentials and agent settings, including the local keys Visor already uses.
 
 ## Build and test
 

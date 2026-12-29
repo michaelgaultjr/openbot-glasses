@@ -1,4 +1,4 @@
-# Set up OpenBot Link 0.8.1
+# Set up OpenBot Link 0.8.2
 
 Link accepts Chat Completions requests from apps on the same Android phone and sends them to specific OpenBot main chats. Visor can request a tool through the normal provider protocol. Link never initiates a Visor or WCS connection. 
 
@@ -12,6 +12,27 @@ Link accepts Chat Completions requests from apps on the same Android phone and s
 The first URL is typically `http://127.0.0.1:18788/v1`. Use the URL shown for each agent. Ports and keys stay with the agent ID across refreshes. Changing the connection or removing an agent and rediscovering it creates fresh credentials. **Stop and edit** stops all servers. Uncheck an agent and restart to disable only that agent.
 
 Settings, ports and keys carry forward from 0.6 if Android accepts the APK as an update. For versions before 0.6, refresh agents and reselect them. Old proxy addresses and keys no longer work. No change to WCS is necessary. Existing services on other machines are not modified.
+
+## Export and import settings
+
+Use **Export settings** before changing test builds. The backup contains your OpenBot MCP address and key, quick model URL and key, model and vision IDs, reply bridge URL and token, plus every enabled and disabled agent. Link keeps each agent’s port, API key, instructions, toggles, response window and head start. Visor can keep using the same provider URL, model ID and API key. Photos, chat history, diagnostics, WCS and Visor’s own preferences stay outside the backup.
+
+### Save a setup
+
+1. Tap **Export settings** near the top. You can do this while the servers run. While editing, Link exports the current form. If you changed the OpenBot connection, refresh agents first so keys stay tied to the correct account.
+2. Enter a unique backup password of at least 12 characters twice. Save the password separately in your password manager. Link cannot recover it.
+3. Tap **Choose location** and save the dated `.oblink` file in a private folder you can access after uninstalling Link, such as Documents. Wait for **Encrypted settings exported**. Keep a separate file for each test configuration you want to reuse.
+
+### Restore a setup
+
+1. On a fresh install, tap **Import settings** before finding agents. On a running install, tap **Stop and edit** first.
+2. Pick your `.oblink` file, enter its password and tap **Review**. Check the host names and number of selected agents. Only import backups you created and trust.
+3. Tap **Replace settings** to replace the entire setup, including unsaved edits. Cancel to keep your current setup. A wrong password or damaged backup fails before replacement.
+4. Review the agent cards and tap **Save and start servers**. If all agents are disabled, enable at least one. You can restore without contacting OpenBot. If you revoked a token after exporting, update it before use.
+
+Link uses a password-protected file with a fresh salt and nonce for each export. Version 1 uses PBKDF2-HMAC-SHA256 (600,000 iterations) and AES-256-GCM. Files are limited to 1 MiB. Link re-encrypts imported settings with the current installation’s Android Keystore key.
+
+**Upgrading from 0.8.1 or earlier** — Try installing the new APK over the existing app first. If Android requires an uninstall because the debug signing key changed, record your current setup securely before removing the old build. Those versions have no export button, so you may need to enter credentials and update Visor’s agent key once. Future builds can restore your backup.
 
 ## 2. Choose what reaches each agent
 
