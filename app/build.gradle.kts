@@ -6,8 +6,8 @@ android {
         applicationId = "com.thegaultfamily.openbotglasses.link"
         minSdk = 31
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.4.0-preview"
+        versionCode = 12
+        versionName = "0.5.0-preview"
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }

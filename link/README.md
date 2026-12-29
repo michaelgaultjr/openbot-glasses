@@ -1,4 +1,4 @@
-# OpenBot Link 0.4 preview
+# OpenBot Link 0.5 preview
 
 One Android app hosts an OpenAI-compatible endpoint and MCP on the phone. It keeps an outbound TLS connection to the OpenBot host. Echo reaches the phone through a local stdio server. The previous Linux bridge on 8788 and the old Listener are unnecessary. WCS is unchanged.
 
@@ -50,7 +50,18 @@ Suggested Echo instructions
 
 Speech is limited to 240 characters, with duplicates suppressed for 30 seconds and at most four distinct requests per 30 seconds per running app. It checks the connection and skips playback if reported folded or unworn. Unknown wear state is allowed. A successful response means Visor accepted the call. No offline queue is kept. A scheduled routine must have access to the same tool to speak unprompted. This system does not capture an answer automatically.
 
-## 4. Optional Qwen voice path
+## 4. Direct agents for Visor 4.2
+
+The Linux relay and WCS need no changes. Existing installs keep their Qwen settings and start with no direct agents enabled.
+
+1. Complete the voice test above. Give each agent that should speak the relay tool and the notification instructions in section 3. The automatic receipt only confirms submission. The agent must call notify_user to speak the result, otherwise look in its OpenBot chat.
+2. Stop and edit Link. Under Direct agents paste your OpenBot MCP URL and key. Scope the grant to trusted agents with Tasks for discovery and Chats for sending messages. Chats also grants read access. Tap Find agents and check each agent to expose. Leave the optional Qwen section blank and its selector off for a direct-only installation.
+3. Start Link. Copy the URL beside Echo and the local API key. In Visor → Agents → Other paste those values. Set Name you say to Echo. Repeat with a different URL for each agent. The shared local key also allows access to enabled Link tools. Keep it private. The generic /v1 address belongs to the optional proxy.
+4. Leave Answer every question off initially. Say “Hey Meta, ask Echo to reply with the word ready through notify_user.” Confirm exactly one message arrives in Echo's main chat and the spoken result reaches your glasses. Test another name and verify the chat changes. Disable overlapping legacy triggers if they also handle these names.
+
+Each direct URL offers one model. Link forwards only the latest user text (up to 4,000 characters) and skips Qwen. Images are rejected. Follow-ups rely on the agent's existing main chat. Identical consecutive requests within five seconds reuse the receipt. Check chat before repeating an uncertain delivery. To revoke a route uncheck it and restart Link.
+
+## 5. Optional Qwen voice path
 
 You can keep your current Visor provider and have it use OpenBot's send_chat_message in place of start_task. The named task tools create incoming tasks with nested MCP servers disabled. Echo needs its ordinary chat to use Link. If using the phone proxy instead, follow these steps.
 

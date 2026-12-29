@@ -30,6 +30,8 @@ class LinkActivity:ComponentActivity(){
     private lateinit var test:Button
     private lateinit var hint:TextView
     private lateinit var agentList:RadioGroup
+    private lateinit var directList:LinearLayout
+    private val directBoxes=linkedMapOf<String,CheckBox>()
     private var selected=""
     private var checkedVisor=""
     private var checkedBot=""
@@ -56,7 +58,27 @@ class LinkActivity:ComponentActivity(){
             list.addView(label(tool.optString("description").take(150),12,dim))
         }
     }
-    private fun populateAgents(rows:List<JSONObject>){
+    private fun populateAgents(rows:List<JSONObject>,enabled:Set<String>){
+        directList.removeAllViews()
+        directBoxes.clear()
+        rows.forEach { row ->
+            val agentId=row.getString("id")
+            val name=row.getString("name")
+            val box=CheckBox(this).apply{
+                text=name
+                setTextColor(Color.WHITE)
+                isChecked=agentId in enabled
+                isSaveEnabled=false
+            }
+            directBoxes[agentId]=box
+            directList.addView(box)
+            val copyUrl=button("Copy $name URL"){
+                copy("Agent URL","http://127.0.0.1:18788"+agentPath(agentId))
+            }
+            copyUrl.visibility=if(box.isChecked)View.VISIBLE else View.GONE
+            box.setOnCheckedChangeListener{_,on->copyUrl.visibility=if(on)View.VISIBLE else View.GONE}
+            directList.addView(copyUrl)
+        }
         agentList.removeAllViews()
         if(rows.none{it.getString("id")==selected})selected=""
         fun add(value:String,title:String){
@@ -74,6 +96,7 @@ class LinkActivity:ComponentActivity(){
         val edit=!store.enabled && !busy
         fields.values.forEach{it.isEnabled=edit}
         boxes.values.forEach{it.isEnabled=edit}
+        directBoxes.values.forEach{it.isEnabled=edit}
         for(i in 0 until agentList.childCount)agentList.getChildAt(i).isEnabled=edit
         discover.isEnabled=edit;agents.isEnabled=edit
         toggle.isEnabled=!busy;test.isEnabled=!busy && store.enabled
@@ -106,7 +129,7 @@ class LinkActivity:ComponentActivity(){
         }
         val scroll=ScrollView(this).apply{setBackgroundColor(ink);isFillViewport=true}
         val root=column().apply{setPadding(dp(21),dp(20),dp(21),dp(32))};scroll.addView(root);setContentView(scroll)
-        root.addView(label("OPENBOT    /    LINK   0.4",12,mint,true))
+        root.addView(label("OPENBOT    /    LINK   0.5",12,mint,true))
         root.addView(label("Echo and your glasses",26,Color.WHITE,true))
         val status=label("",16,mint);root.addView(status)
         val relay=label("",14,dim);root.addView(relay)
@@ -141,15 +164,17 @@ class LinkActivity:ComponentActivity(){
                 if(url.isNotEmpty() || read("model").isNotEmpty() || selected.isNotEmpty()){
                     TaskClient.validate(url);require(read("model").isNotBlank())
                 }
-                if(selected.isNotBlank() && checkedBot!=botIdentity())throw ListenerProblem("Refresh agents after changing OpenBot settings.")
+                val direct=directBoxes.filterValues{it.isChecked}.keys.toList()
+                config.put("direct",JSONArray(direct))
+                if((selected.isNotBlank() || direct.isNotEmpty()) && checkedBot!=botIdentity())throw ListenerProblem("Refresh agents after changing OpenBot settings.")
                 val tools=boxes.filterValues{it.isChecked}.keys.toList()
                 config.put("tools",JSONArray(tools)).put("agent",selected)
                 config.put("choices",JSONArray(boxes.keys.toList()))
-                config.put("agents",saved.optJSONArray("agents")?:JSONArray())
+                config.put("agents",if(checkedBot==botIdentity())saved.optJSONArray("agents")?:JSONArray() else JSONArray())
                 store.token=config.toString();saved=config
                 store.enabled=true
                 try{startForegroundService(intent)}catch(e:Exception){store.enabled=false;throw e}
-                hint.text="Selected "+tools.size+" tools"
+                hint.text="Enabled ${direct.size} direct agents and ${tools.size} tools"
             }
         }
         control.addView(toggle)
@@ -159,28 +184,34 @@ class LinkActivity:ComponentActivity(){
             hint.text=response.optJSONObject("result")?.getJSONArray("content")?.getJSONObject(0)?.getString("text")?:"Check notify_user access."
         }}
         control.addView(test)
-        val proxy=card(root,"2   Qwen proxy • optional")
-        proxy.addView(label("Use your oMLX base URL ending in /v1. Leave these fields empty to keep your current Visor provider.",14,dim))
-        field(proxy,"omlx","oMLX base URL");field(proxy,"model","Exact model ID");field(proxy,"omlxKey","oMLX API key • optional",true)
-        proxy.addView(button("Copy local /v1 address"){copy("Proxy URL",PhraseEndpoint.URL)})
-        proxy.addView(button("Copy local API key"){copy("API key",saved.getString("localKey"))})
-        val bot=card(root,"3   Delegate to an agent • optional")
-        bot.addView(label("The proxy can add ask_echo to Qwen. Use a dedicated OpenBot MCP grant for Echo with Tasks and Chats. Chat access includes history. Disable duplicate OpenBot routing in Visor.",14,dim))
+        val bot=card(root,"2   Direct agents • Visor 4.2+")
+        bot.addView(label("Use an OpenBot MCP grant with Tasks and Chats for trusted agents only. Chats includes history. Select direct agents, start Link and add each URL under Visor → Agents → Other. Each receives the last request in its main chat. Use notify_user for the final answer.",14,dim))
         field(bot,"openbot","OpenBot MCP URL");field(bot,"openbotKey","OpenBot MCP key",true)
         agentList=RadioGroup(this)
         agents=button("Find agents"){work("Checking OpenBot…"){
             val client=TaskClient(read("openbot"),read("openbotKey"))
             val rows=client.connect()
+            val keep=if(checkedBot==botIdentity())directBoxes.filterValues{it.isChecked}.keys.toSet() else emptySet()
             if(checkedBot!=botIdentity())selected=""
-            saved.put("agents",rows);checkedBot=botIdentity();populateAgents(rows.objects())
-            hint.text="Select an agent in step 3."
+            saved.put("agents",rows);checkedBot=botIdentity();populateAgents(rows.objects(),keep)
+            hint.text="Check each agent you want Visor to reach."
         }}
-        bot.addView(agents);bot.addView(agentList)
+        bot.addView(agents)
+        directList=column()
+        bot.addView(directList)
+        bot.addView(button("Copy local API key"){copy("API key",saved.getString("localKey"))})
+        val proxy=card(root,"3   Qwen proxy • optional")
+        proxy.addView(label("Use your oMLX base URL ending in /v1. Direct agents skip this proxy. Leave blank for direct only. Select a delegation target below only for Qwen.",14,dim))
+        field(proxy,"omlx","oMLX base URL");field(proxy,"model","Exact model ID");field(proxy,"omlxKey","oMLX API key • optional",true)
+        proxy.addView(button("Copy local /v1 address"){copy("Proxy URL",PhraseEndpoint.URL)})
+        proxy.addView(button("Copy local API key"){copy("API key",saved.getString("localKey"))})
+        proxy.addView(agentList)
         val access=card(root,"Tools available to Echo")
         access.addView(label("Only checked tools are shared. Native voice_speak bypasses notify_user limits. Leave sensitive tools unchecked unless needed.",14,dim))
         list=column();access.addView(list)
         selected=saved.optString("agent")
-        populateAgents(saved.optJSONArray("agents")?.objects().orEmpty())
+        val direct=saved.optJSONArray("direct")?:JSONArray()
+        populateAgents(saved.optJSONArray("agents")?.objects().orEmpty(),(0 until direct.length()).map{direct.getString(it)}.toSet())
         checkedBot=botIdentity()
         val enabled=saved.optJSONArray("tools")?:JSONArray()
         val options=saved.optJSONArray("choices")?:JSONArray()

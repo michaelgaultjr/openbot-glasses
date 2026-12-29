@@ -90,7 +90,7 @@ class LinkService:Service() {
         try{
             val config=JSONObject(store.token)
             val gateway=configuredGateway(config)
-            val server=PhraseEndpoint(config.getString("localKey"),report={Live.status.value=it},gateway=gateway){error("Use proxy")}
+            val server=PhraseEndpoint(config.getString("localKey"),report={Live.status.value=it},gateway=gateway,routes=directRoutes(config)){error("Use proxy")}
             endpoint=server
             val relay=config.optString("pairing").takeIf{it.isNotBlank()}?.let{Pairing(it)}
             Live.voice.value=if(relay==null)"Local mode" else "Connecting to relay…"

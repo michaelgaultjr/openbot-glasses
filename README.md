@@ -1,6 +1,6 @@
-# OpenBot Link 0.4 preview
+# OpenBot Link 0.5 preview
 
-[Install the relay, authorize Visor MCP tools and configure the optional Qwen proxy](link/README.md). Current builds use OpenBot Link. The sections below describe older packages.
+[Install the relay, authorize Visor MCP tools and connect Visor 4.2 agents directly or through the optional Qwen proxy](link/README.md). Current builds use OpenBot Link. The sections below describe older packages.
 
 ---
 
