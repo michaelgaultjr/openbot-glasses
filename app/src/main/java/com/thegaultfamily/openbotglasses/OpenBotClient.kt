@@ -84,7 +84,7 @@ internal class OpenBotClient(private val url: String, private val key: String) {
     suspend fun connect(): JSONArray {
         session = null
         val hello = rpc("initialize", JSONObject().put("protocolVersion", version)
-            .put("clientInfo", JSONObject().put("name", "openbot-link").put("version", "0.6.0"))
+            .put("clientInfo", JSONObject().put("name", "openbot-link").put("version", "0.7.0"))
             .put("capabilities", JSONObject()))
         version = hello.getJSONObject("result").getString("protocolVersion")
         rpc("notifications/initialized", JSONObject(), true)

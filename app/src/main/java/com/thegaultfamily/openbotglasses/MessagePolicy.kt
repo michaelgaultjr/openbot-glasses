@@ -9,14 +9,15 @@ internal object MessagePolicy {
     private val background = listOf(
         "You keep the diary of a person who wears smart glasses",
         "A person recorded a voice note for themselves",
-        "You write one short sentence that smart glasses speak"
+        "You write one short sentence that smart glasses speak",
+        "You write down speech. Answer with exactly the words"
     )
 
     private fun text(row: JSONObject): String = when (val content = row.get("content")) {
         is String -> content
         is JSONArray -> (0 until content.length()).joinToString("\n") {
             val part = content.getJSONObject(it)
-            if (part.optString("type") != "text") throw Refused("Only text is supported. Nothing was sent.")
+            if (part.optString("type") != "text") throw Refused("Unsupported input_audio or image. Use text transcription. Nothing was sent.")
             part.getString("text")
         }
         else -> throw Refused("Missing text. Nothing was sent.")
@@ -25,7 +26,7 @@ internal object MessagePolicy {
     // Some clients flatten the known bracketed envelope into the user turn.
     // Only remove a leading, complete envelope separated by a blank line.
     private val inline = Regex("""\A\s*\[Sent from Visor\.[\s\S]*?][ \t]*\r?\n[ \t]*\r?\n""")
-    private fun request(value: String): String {
+    fun request(value: String): String {
         val match = inline.find(value) ?: return value
         return value.substring(match.range.last + 1)
     }

@@ -14,24 +14,27 @@ internal data class AgentSettings(
     val key: String = UUID.randomUUID().toString() + UUID.randomUUID(),
     val enabled: Boolean = false,
     val replace: Boolean = false,
-    val instructions: String = ""
+    val instructions: String = "",
+    val quick: Boolean = false
 ) {
     val url get() = "http://127.0.0.1:$port/v1"
     val model get() = "openbot-" + UUID.nameUUIDFromBytes(id.toByteArray())
 
     fun json() = JSONObject()
         .put("id", id).put("name", name).put("port", port).put("key", key)
-        .put("enabled", enabled).put("replace", replace).put("instructions", instructions)
+        .put("enabled", enabled).put("replace", replace).put("instructions", instructions).put("quick", quick)
 }
 
 internal data class LinkSettings(
     val url: String = "",
     val key: String = "",
     val agents: List<AgentSettings> = emptyList(),
-    val nextPort: Int = FIRST_PORT
+    val nextPort: Int = FIRST_PORT,
+    val assistant: QuickSettings = QuickSettings()
 ) {
     fun json() = JSONObject().put("schema", LINK_SCHEMA)
         .put("openbot", url).put("openbotKey", key).put("nextPort", nextPort)
+        .put("assistant", assistant.json())
         .put("servers", JSONArray().apply { agents.forEach { put(it.json()) } })
 
     // Never carry an approved server or its prompt to another grant or another agent.
@@ -47,13 +50,14 @@ internal data class LinkSettings(
             previous[id]?.copy(name = name) ?: AgentSettings(id, name, port++)
         }
         require(found.distinctBy { it.id }.size == found.size && port <= 65536)
-        return LinkSettings(endpoint, token, found, port)
+        return copy(url = endpoint, key = token, agents = found, nextPort = port)
     }
 
     fun active(): List<AgentSettings> {
         val active = agents.filter { it.enabled }
         require(active.isNotEmpty() && active.distinctBy { it.port }.size == active.size)
         require(active.all { it.port in 1024..65535 && it.key.isNotBlank() && (!it.replace || it.instructions.isNotBlank()) })
+        if (active.any { it.quick }) assistant.validate(agents)
         return active
     }
 
@@ -65,10 +69,10 @@ internal data class LinkSettings(
             // A 0.4/0.5 update preserves only connection fields. Require fresh agent selection.
             if (data.optInt("schema") != LINK_SCHEMA) return base
             val list = data.getJSONArray("servers")
-            return base.copy(nextPort = data.getInt("nextPort"), agents = (0 until list.length()).map { i ->
+            return base.copy(nextPort = data.getInt("nextPort"), assistant = QuickSettings.parse(data.optJSONObject("assistant") ?: JSONObject()), agents = (0 until list.length()).map { i ->
                 val a = list.getJSONObject(i)
                 AgentSettings(a.getString("id"), a.getString("name"), a.getInt("port"), a.getString("key"),
-                    a.getBoolean("enabled"), a.getBoolean("replace"), a.getString("instructions"))
+                    a.getBoolean("enabled"), a.getBoolean("replace"), a.getString("instructions"), a.optBoolean("quick"))
             })
         }
     }

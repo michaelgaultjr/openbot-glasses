@@ -19,6 +19,7 @@ import org.json.JSONObject
 internal class AgentServer(
     private val agent: AgentSettings,
     private val status: (String) -> Unit = {},
+    private val quick: QuickAssistant? = null,
     private val deliver: suspend (String, String, String) -> Boolean
 ) : java.io.Closeable {
     private val socket = ServerSocket()
@@ -59,6 +60,11 @@ internal class AgentServer(
     internal suspend fun submit(body: JSONObject): String {
         require(body.getString("model") == agent.model)
         val message = MessagePolicy.compose(agent, body.getJSONArray("messages"))
+        return dispatch(message)
+    }
+
+    private suspend fun dispatch(message: String): String {
+        require(message.length in 1..32000)
         return mutex.withLock {
             val hash = MessageDigest.getInstance("SHA-256").digest(message.toByteArray())
             if (hash.contentEquals(previous) && System.nanoTime() - completed < 5_000_000_000L)
@@ -124,7 +130,10 @@ internal class AgentServer(
         val bytes = ByteArray(length)
         DataInputStream(input).readFully(bytes)
         val body = try { JSONObject(String(bytes, Charsets.UTF_8)) } catch (_: Exception) { return reject(400) }
-        val answer = try { submit(body) }
+        val answer = try {
+            require(body.getString("model") == agent.model)
+            quick?.respond(body, ::dispatch) ?: VoiceReply(submit(body))
+        }
             catch (e: CancellationException) { throw e }
             catch (e: Refused) { return reject(400, e.reason) }
             catch (_: Exception) { return reject(400, "Check the model and final user message.") }
@@ -133,9 +142,16 @@ internal class AgentServer(
         val created = System.currentTimeMillis() / 1000
         fun completion(end: Boolean): JSONObject {
             val msg = JSONObject()
-            if (!end) msg.put("role", "assistant").put("content", answer)
+            if (!end) {
+                msg.put("role", "assistant").put("content", answer.words)
+                answer.tool?.let { call ->
+                    val wire = JSONObject(call.toString())
+                    if (stream) wire.put("index", 0)
+                    msg.put("tool_calls", JSONArray().put(wire))
+                }
+            }
             val choice = JSONObject().put("index", 0).put(if (stream) "delta" else "message", msg)
-                .put("finish_reason", if (stream && !end) JSONObject.NULL else "stop")
+                .put("finish_reason", if (stream && !end) JSONObject.NULL else if (answer.tool != null) "tool_calls" else "stop")
             return JSONObject().put("id", id).put("created", created).put("model", agent.model)
                 .put("object", if (stream) "chat.completion.chunk" else "chat.completion")
                 .put("choices", JSONArray().put(choice))

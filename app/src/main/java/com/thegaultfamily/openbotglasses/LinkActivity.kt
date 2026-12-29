@@ -29,6 +29,11 @@ class LinkActivity : ComponentActivity() {
     private lateinit var find: Button
     private lateinit var status: TextView
     private lateinit var connection: LinearLayout
+    private lateinit var quickBox: LinearLayout
+    private lateinit var api: EditText
+    private lateinit var apiKey: EditText
+    private lateinit var model: EditText
+    private lateinit var vision: EditText
     private var busy = false
     private val cards = mutableListOf<AgentCard>()
 
@@ -48,7 +53,7 @@ class LinkActivity : ComponentActivity() {
         }
         scroll.addView(root)
         setContentView(scroll)
-        root.addView(label("OPENBOT   /   LINK     0.6", 12, mint, true))
+        root.addView(label("OPENBOT   /   LINK     0.7", 12, mint, true))
         root.addView(label("Agent servers", 28, Color.WHITE, true))
         status = label(Live.state.value, 15, mint)
         root.addView(status)
@@ -63,6 +68,15 @@ class LinkActivity : ComponentActivity() {
         connection.addView(find)
         list = column()
         root.addView(list)
+        quickBox = card(root)
+        quickBox.addView(label("Quick response model", 18, Color.WHITE, true))
+        quickBox.addView(label("Only checked agents use this server. It receives requests, tool results and photos. Use a trusted endpoint such as your own oMLX server.", 14))
+        val settings = config.assistant
+        api = field(quickBox, "OpenAI-compatible base URL ending in /v1", settings.url)
+        model = field(quickBox, "Model ID", settings.model)
+        apiKey = field(quickBox, "Model server key · optional", settings.key, secret = true)
+        vision = field(quickBox, "Vision model ID · defaults to the same model", settings.vision)
+        quickBox.addView(label("Thinking is disabled. Visor handles simple phone and glasses actions. The model can see the results of those tools. OpenBot handles longer requests.", 13))
         render()
         lifecycleScope.launch {
             Live.state.collect { status.text = it; controls() }
@@ -78,7 +92,9 @@ class LinkActivity : ComponentActivity() {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
-    private fun snapshot() = config.copy(agents = cards.map { it.settings() })
+    private fun snapshot() = config.copy(agents = cards.map { it.settings() },
+        assistant = QuickSettings(api.text.toString().trim().trimEnd('/'), model.text.toString().trim(),
+            apiKey.text.toString().trim(), vision.text.toString().trim()))
 
     private fun discover() {
         val url = endpoint.text.toString().trim()
@@ -124,6 +140,8 @@ class LinkActivity : ComponentActivity() {
             store.enabled = true
             Live.state.value = "Starting…"
             startForegroundService(intent)
+        } catch (e: SetupError) {
+            showError(e.message.orEmpty())
         } catch (_: Exception) {
             store.enabled = false
             showError("Could not start servers. Check settings.")
@@ -150,12 +168,16 @@ class LinkActivity : ComponentActivity() {
         start.isEnabled = !busy
         start.text = if (running) "Stop and edit" else "Save and start servers"
         cards.forEach { it.refresh(edit, running) }
+        quickBox.visibility = if (!running && cards.any { it.usesQuick() }) View.VISIBLE else View.GONE
+        listOf(api, apiKey, model, vision).forEach { it.isEnabled = edit }
     }
 
     private inner class AgentCard(val agent: AgentSettings) {
         private val panel = card(list)
         private val on = CheckBox(this@LinkActivity)
         private val details = column()
+        private val quick = CheckBox(this@LinkActivity)
+        private val quickHint = label("", 13)
         private val replace = CheckBox(this@LinkActivity)
         private val editor = column()
         private val prompt: EditText
@@ -175,6 +197,13 @@ class LinkActivity : ComponentActivity() {
             row.addView(button("Copy URL") { copy("Server URL", agent.url) }, LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(button("Copy API key") { copy("Agent API key", agent.key) },
                 LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+            quick.text = "Quick response"
+            quick.setTextColor(Color.WHITE)
+            quick.isChecked = agent.quick
+            quick.isSaveEnabled = false
+            details.addView(quick)
+            details.addView(quickHint)
+            quick.setOnCheckedChangeListener { _, _ -> controls() }
             replace.text = "Custom instructions"
             replace.setTextColor(Color.WHITE)
             replace.isChecked = agent.replace
@@ -202,13 +231,21 @@ class LinkActivity : ComponentActivity() {
             panel.visibility = if (running && !on.isChecked) View.GONE else View.VISIBLE
             details.visibility = if (on.isChecked) View.VISIBLE else View.GONE
             on.isEnabled = edit
+            quick.isEnabled = edit
+            quick.visibility = if (running) View.GONE else View.VISIBLE
+            quickHint.text = when {
+                !quick.isChecked -> "Direct to OpenBot · receipt only"
+                running -> "Quick response · " + config.assistant.model
+                else -> "Configure the model below. Use this URL as a voice provider for Visor tools."
+            }
             replace.isEnabled = edit
             replace.visibility = if (running) View.GONE else View.VISIBLE
             editor.visibility = if (!running && replace.isChecked) View.VISIBLE else View.GONE
             prompt.isEnabled = edit
             preview()
         }
-        fun settings() = agent.copy(enabled = on.isChecked, replace = replace.isChecked, instructions = prompt.text.toString())
+        fun usesQuick() = on.isChecked && quick.isChecked
+        fun settings() = agent.copy(enabled = on.isChecked, quick = quick.isChecked, replace = replace.isChecked, instructions = prompt.text.toString())
     }
 
     private fun copy(title: String, value: String) {
