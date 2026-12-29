@@ -1,4 +1,4 @@
-# Set up OpenBot Link 0.8
+# Set up OpenBot Link 0.8.1
 
 Link accepts Chat Completions requests from apps on the same Android phone and sends them to specific OpenBot main chats. Visor can request a tool through the normal provider protocol. Link never initiates a Visor or WCS connection. 
 
@@ -50,6 +50,21 @@ Use **Meta AI → Custom wake phrase → Server for your phrase** for Hey Echo. 
 The **Agents → Other** option does not supply the phone tool loop. Avoid using **Answer every question** as the connection for this setup. Remove duplicate agent forwarding prompts and tool routes. Visor may resolve camera keywords before they reach Link.
 
 After an accepted handoff Link calls `end_conversation` if offered. Configure Echo’s glasses skill or WCS separately for later spoken results. With the window off you get the original 0.7 behavior.
+
+### Check a missing photo
+
+1. On the running agent card, tap **Test vision**. Link draws four random digits in a JPEG and asks the configured vision model to read them. The digits appear only in the image. The test skips Visor, your camera and Echo. A pass confirms that the model read this sample. An incorrect reading is inconclusive. Check the model ID, vision support and server settings.
+2. With **Use the camera** enabled and **Send voice audio** off, ask “Hey Echo, what am I looking at?” while facing a harmless object. Check **Last camera request** on that agent's card. Match the timestamp with the question in Visor. The status stays in memory and includes no image or transcript.
+3. If the still photo is missing and Live view is available, open it and ask the same question once. Visor can use an active live frame instead of waiting for a separate still. Close Live view after the test.
+
+| Last camera request | What to check |
+| --- | --- |
+| No current image or camera tool, missing photo, or only a past photo | Check that this exact question has a photo in Visor. If it is missing, check Visor’s event log for “Got the photo” or “No photo arrived”. A shutter sound alone cannot confirm transfer. Link won’t substitute an earlier picture. |
+| Camera requested, then no image | Visor received a request to look. Check whether Visor got the photo from the glasses and included it in the tool reply. |
+| JPEG or PNG, byte count, model ID and reply time | Link forwarded the photo to the selected model and received text. If the answer ignores the picture, run **Test vision** and verify that the server loaded a model with image support. |
+| Byte count and an error | Check the model endpoint, credentials, timeout or reported HTTP status. If the model returns no usable text, check its Chat Completions response. |
+
+A missing photo or failed vision request stops before Echo. The response window starts only after the photo has been read. For an example of a timing problem on one Ray-Ban Display, see [Visor issue 231](https://github.com/macedonga/visor/issues/231).
 
 ## Response window and Echo head start
 

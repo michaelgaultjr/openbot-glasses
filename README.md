@@ -1,4 +1,4 @@
-# OpenBot Link · 0.8 preview
+# OpenBot Link · 0.8.1 preview
 
 Run a local OpenAI-compatible Chat Completions server for each OpenBot agent you choose on Android 12 or later. Every server has its own loopback port, model ID, API key and optional instructions.
 
@@ -7,6 +7,8 @@ Run a local OpenAI-compatible Chat Completions server for each OpenBot agent you
 Choose **Quick response** to let an OpenAI-compatible model prepare a brief acknowledgment or use Visor’s offered device tools. Questions and statements go to the selected agent’s main chat. A direct phone command can finish in Visor without contacting OpenBot. Enable a **Response window** to return a fast OpenBot answer in place of the acknowledgment. With Quick response enabled the two race after a configurable head start. Start at 3 seconds and 350 ms.
 
 There is no Visor login or SDK, phone tool server, Linux relay or WCS connection in Link. The optional response window looks up the exact delivery through the Linux OpenBot Glasses bridge. Configure late spoken replies separately on the OpenBot side.
+
+For a camera question, check **Last camera request** on the agent card. **Test vision** sends a generated JPEG to the configured model without using the glasses or contacting OpenBot. [Troubleshoot a missing photo](link/README.md#check-a-missing-photo).
 
 ## Build and test
 
