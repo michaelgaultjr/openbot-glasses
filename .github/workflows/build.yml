@@ -1,7 +1,7 @@
 name: Build preview APK
 on:
   push:
-    branches: [main]
+    branches: [main, feature/visor-direct-agents]
   workflow_dispatch:
 permissions:
   contents: read
