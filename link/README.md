@@ -1,4 +1,4 @@
-# Set up OpenBot Link 0.7
+# Set up OpenBot Link 0.8
 
 Link accepts Chat Completions requests from apps on the same Android phone and sends them to specific OpenBot main chats. Visor can request a tool through the normal provider protocol. Link never initiates a Visor or WCS connection. 
 
@@ -36,7 +36,7 @@ The quick model receives the current request, context from requested tools, and 
 | “Take a picture” or “Start recording” | Visor’s own shortcuts or camera tools. No Echo submission. |
 | “Check my messages” | The model briefly reports Visor's result. |
 | “Check my messages and draft a response” | Link adds the message result to the request for Echo. |
-| “I just spoke with Hal” or “What did we decide?” | Echo receives the original request. Link speaks a brief acknowledgment once accepted. |
+| “I just spoke with Hal” or “What did we decide?” | Echo receives the original request. Link returns the winning reply or a brief acknowledgment. |
 | “Look at this label and identify the part” | The vision model extracts visible details. Echo receives those observations with the original question. |
 
 Link recognizes common English commands for calls, message and notification checks, recent calls, photo and recording controls, finding the phone, opening apps, media and volume. The quick model can request only a matching built-in tool advertised by Visor. No agent calls or arbitrary MCP tools are offered. A local command is limited to one action. The model cannot take further actions based on content returned from a tool. Visor handles permissions. Disable unwanted tools in Visor.
@@ -49,11 +49,21 @@ Use **Meta AI → Custom wake phrase → Server for your phrase** for Hey Echo. 
 
 The **Agents → Other** option does not supply the phone tool loop. Avoid using **Answer every question** as the connection for this setup. Remove duplicate agent forwarding prompts and tool routes. Visor may resolve camera keywords before they reach Link.
 
-After an accepted handoff Link calls `end_conversation` if offered and gives a brief acknowledgment. Echo can take as long as needed in its main chat. Configure Echo’s glasses skill or WCS separately for a later spoken result. Link does not wait for the final answer. With **Quick response** off the behavior remains “Sent.” for text requests.
+After an accepted handoff Link calls `end_conversation` if offered. Configure Echo’s glasses skill or WCS separately for later spoken results. With the window off you get the original 0.7 behavior.
+
+## Response window and Echo head start
+
+1. Enable Local scripts for the selected agent in OpenBot. Use the existing Linux OpenBot Glasses bridge from [host/server.mjs](../host/server.mjs) on that same machine. If absent, run `python3 host/install.py --bind YOUR_PRIVATE_VPN_IP --port 8787` from your checkout as the Linux user running OpenBot. Keep the bridge private. Prefer HTTPS or an encrypted VPN. The bridge token can also authorize actions outside Link. Do not use the local automation token, MCP key or old Link relay pairing code.
+2. In Link tap **Stop and edit**. On Echo's card enable **Quick response** and move **Response window** to 3 seconds. Leave **Echo head start** at 350 ms. Below the agent cards enter the bridge origin (scheme, host and port without /v1) and the token from the file printed by the installer. Save and start. Existing local agent URLs and keys stay the same on an in-place upgrade.
+3. After any necessary camera or phone data is collected, Link sends one main-chat request to OpenBot. The timer starts at submission, after MCP initialization. Link reads only the delivery for the selected agent and exact delivery ID. If the answer arrives during the head start, the local acknowledgment model need not run. Otherwise it starts after the head start. The first observed answer wins. The loser’s generation or lookup is cancelled, never the OpenBot job.
+4. The agent card shows the winner and elapsed time. Increase the head start if you hear too many acknowledgments. A 3-second window is a ceiling, not a minimum wait. If the quick model takes 400 ms after a 350 ms lead, it can win at about 750 ms. With **Quick response** off, Link waits for the full window or a final answer, whichever comes first.
+5. The window is adjustable from 0 to 10 seconds in 250 ms steps. Zero disables lookup, the default for existing agents. The lead is adjustable from 0 to 1,000 ms in 50 ms steps. If it reaches the window length, no draft is started. Missing answers, timeouts or bridge errors fall back to an acknowledgment after acceptance. The timer never cuts off the original send. An unconfirmed send produces a warning.
+
+Visor receives one response from Link. A separately configured WCS announcement can still repeat an early answer. Link cannot suppress an independent notification from Echo. No settings in WCS are changed.
 
 ## 5. Verify on the phone
 
-1. Try “I just spoke with Hal.” Confirm one OpenBot message and one quick acknowledgment. Check that the glasses skill handles the later answer.
+1. Try “I just spoke with Hal.” Confirm one OpenBot message and one spoken response. Check that the glasses skill handles the later answer.
 2. Try a camera command, then check that no OpenBot message was created.
 3. Say “Look at this label and identify the part.” Verify that the original question and visual observations arrive together in the same chat.
 4. Try a simple message check and verify that it remains in Visor. A compound request can send up to 5,000 characters from the tool result to OpenBot, so use a trusted model and agent.
