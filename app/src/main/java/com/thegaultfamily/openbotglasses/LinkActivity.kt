@@ -37,6 +37,11 @@ class LinkActivity : ComponentActivity() {
     private lateinit var apiKey: EditText
     private lateinit var model: EditText
     private lateinit var vision: EditText
+    private lateinit var backups: BackupActions
+    private lateinit var exportButton: Button
+    private lateinit var importButton: Button
+    private lateinit var backupHint: TextView
+    private var backupProgress: String? = null
     private var busy = false
     private val cards = mutableListOf<AgentCard>()
 
@@ -56,12 +61,21 @@ class LinkActivity : ComponentActivity() {
         }
         scroll.addView(root)
         setContentView(scroll)
-        root.addView(label("OPENBOT   /   LINK     0.8.1", 12, mint, true))
+        root.addView(label("OPENBOT   /   LINK     0.8.2", 12, mint, true))
         root.addView(label("Agent servers", 28, Color.WHITE, true))
         status = label(Live.state.value, 15, mint)
         root.addView(status)
         start = button("Start servers", true) { toggle() }
         root.addView(start)
+        backups = BackupActions(this, { backupProgress = it; controls() }, ::notice, ::restore)
+        val transfer = LinearLayout(this)
+        exportButton = button("Export settings") { exportSettings() }
+        importButton = button("Import settings") { backups.importSettings() }
+        transfer.addView(exportButton, LinearLayout.LayoutParams(0, -2, 1f))
+        transfer.addView(importButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        root.addView(transfer)
+        backupHint = label("", 13)
+        root.addView(backupHint)
         connection = card(root)
         connection.addView(label("OpenBot connection", 18, Color.WHITE, true))
         connection.addView(label("Use an MCP grant with Tasks and Chats for the agents you want to connect.", 14))
@@ -96,6 +110,47 @@ class LinkActivity : ComponentActivity() {
             Live.photos.collect { photos -> cards.forEach { it.showPhoto(photos[it.agent.id].orEmpty()) } }
         }
         if (store.enabled) startForegroundService(Intent(this, LinkService::class.java))
+    }
+
+    override fun onDestroy() {
+        if (::backups.isInitialized) backups.dismiss()
+        super.onDestroy()
+    }
+
+    private fun notice(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    private fun exportSettings() {
+        val url = endpoint.text.toString().trim()
+        val key = token.text.toString().trim()
+        if (config.agents.isNotEmpty() && (url != config.url || key != config.key))
+            return notice("Refresh agents after changing the OpenBot connection.")
+        val settings = if (store.enabled) config else snapshot().copy(url = url, key = key)
+        backups.exportSettings(settings)
+    }
+
+    private fun restore(settings: LinkSettings) {
+        if (store.enabled || busy || backupProgress != null) return notice("Stop and edit before importing.")
+        try {
+            store.save(settings)
+        } catch (_: Exception) {
+            return notice("Could not save settings on this phone.")
+        }
+        config = settings
+        endpoint.setText(settings.url)
+        token.setText(settings.key)
+        bridgeUrl.setText(settings.bridgeUrl)
+        bridgeKey.setText(settings.bridgeKey)
+        api.setText(settings.assistant.url)
+        apiKey.setText(settings.assistant.key)
+        model.setText(settings.assistant.model)
+        vision.setText(settings.assistant.vision)
+        Live.receipts.value = emptyMap()
+        Live.photos.value = emptyMap()
+        render()
+        Live.state.value = if (cards.isEmpty()) "Settings imported. Find agents to continue."
+            else "Settings imported. Review and start your servers."
     }
 
     private fun showError(message: String) {
@@ -170,14 +225,19 @@ class LinkActivity : ComponentActivity() {
 
     private fun controls() {
         val running = store.enabled
-        val edit = !busy && !running
+        val available = !busy && backupProgress == null
+        val edit = available && !running
+        exportButton.isEnabled = available
+        importButton.isEnabled = edit
+        backupHint.text = backupProgress ?: if (running) "Tap Stop and edit to import a backup." else ""
+        backupHint.visibility = if (backupHint.text.isEmpty()) View.GONE else View.VISIBLE
         connection.visibility = if (running) View.GONE else View.VISIBLE
         endpoint.isEnabled = edit
         token.isEnabled = edit
         find.isEnabled = edit
         find.text = if (busy) "Finding agents…" else if (cards.isEmpty()) "Find agents" else "Refresh agents"
         start.visibility = if (cards.isEmpty()) View.GONE else View.VISIBLE
-        start.isEnabled = !busy
+        start.isEnabled = available
         start.text = if (running) "Stop and edit" else "Save and start servers"
         cards.forEach { it.refresh(edit, running) }
         bridgeBox.visibility = if (!running && cards.any { it.waits() }) View.VISIBLE else View.GONE
