@@ -27,6 +27,7 @@ internal class QuickAssistant(
     companion object {
         // Link never exposes an upstream agent, MCP server or private delegation function to this model.
         private val actions = mapOf(
+            "find_phone" to "(?:ring|find|locate) my phone",
             "call" to "call|phone|dial|ring|make a call to",
             "messages" to "(?:check|read|show|play|list|open)(?: me)? (?:my |the |new |unread |latest |recent )*(?:texts?|messages?|text messages?)",
             "notifications" to "(?:check|read|show|list)(?: me)? (?:my |the |new |latest )*notifications?",
@@ -36,13 +37,12 @@ internal class QuickAssistant(
             "record_hyperlapse" to "(?:start|record) (?:a )?(?:recording )?hyperlapse",
             "stop_recording" to "stop (?:the )?(?:recording|video|hyperlapse)",
             "open_app" to "open|launch",
-            "find_phone" to "(?:ring|find|locate) my phone",
             "glasses_setVolume" to "(?:raise|lower|change|adjust|set|turn up|turn down) (?:the |my )?volume",
             "media_control" to "pause|resume|skip|stop (?:the )?music|next track"
         )
         private val reads = setOf("messages","notifications","recent_calls")
         private val complex = Regex("""\b(?:analy[sz]e|explain|identify|compare|research|draft|summari[sz]e|investigate|figure out|tell me (?:what|why|how)|ask echo|remind me|and then)\b""", RegexOption.IGNORE_CASE)
-        private val visual = Regex("""\b(?:what(?:'s| is| are) (?:this|that|these|those|in front of me|i looking at)|what am i (?:seeing|looking at|holding|wearing)|(?:read|look at|identify|describe|scan|translate) (?:this|that|these|the sign|the label)|what do you see|what can you see|through my glasses)\b""", RegexOption.IGNORE_CASE)
+        private val visual = Regex("""\b(?:what(?:'s| is| are) (?:(?:this|that|these|those)(?=\s*(?:[?!.,]|$))|in front of me|i looking at)|what am i (?:seeing|looking at|holding|wearing)|(?:read|look at|identify|describe|scan|translate) (?:this|that|these|the sign|the label)|what do you see|what can you see|through my glasses)\b""", RegexOption.IGNORE_CASE)
         private val friendly = Regex("""^(?:hey meta[ ,]+)?(?:(?:could|can|would|will) you )?(?:please )?""")
         private val ack = Regex("""(?i)^(?:i['’]ll (?:check|look|find|work|review|see|get|figure|take|pass|follow|help|think|dig|keep|remember|note|save|track|handle|do|ask|make|put|start|research|read|compare|investigate)\b[^.!?;:\n]{0,67}|on it|got it|let me (?:check|look|see|find|take|review)\b[^.!?;:\n]{0,64})[.!]?$""")
         private const val plan = "You are a quick voice dispatcher. Thinking is off. Use one offered Visor tool only for a direct phone or glasses command or to collect context. Use look_at_view for questions requiring sight, never take_photo for analysis. Never call someone merely mentioned. Otherwise say ONLY a short first-person acknowledgment of the exact request, like I'll check your email. Never answer, reason aloud, repeat private details, claim completion, or call another agent. Another agent will do the work."
@@ -157,12 +157,12 @@ internal class QuickAssistant(
         val action = wanted?.takeIf { !needsView || it in reads }
         if (photo != null && action == null) return see(turn, photo, dispatch)
         if (action != null && action !in turn.tools) return VoiceReply("That action isn't available from Visor.")
-        if (needsView && "look_at_view" !in turn.tools) return VoiceReply("I don't have a view. Try saying look at this with the camera enabled.")
+        if (needsView && action == null && "look_at_view" !in turn.tools) return VoiceReply("I don't have a view. Try saying look at this with the camera enabled.")
         val allowed = if (action != null) listOf(action) else listOf("look_at_view")
         val specs = JSONArray()
         allowed.forEach { turn.tools[it]?.let { spec -> specs.put(spec) } }
         report("Preparing response…")
-        val model = if (needsView) null else ask(plan, user, specs)
+        val model = if (needsView && action == null) null else ask(plan, user, specs)
         val calls = model?.optJSONArray("tool_calls")
         val fn = calls?.takeIf { it.length() == 1 }?.getJSONObject(0)?.optJSONObject("function")
         val name = fn?.optString("name")
@@ -171,12 +171,13 @@ internal class QuickAssistant(
                 ?: return VoiceReply("I couldn't prepare that action.")
             if (name == "call") {
                 val who = args.optString("who").trim()
-                if (who.isBlank() || !user.contains(who, ignoreCase = true)) return VoiceReply("Who would you like me to call?")
+                val target = command.replaceFirst(Regex("^(?:call|phone|dial|ring|make a call to)\\s+"), "")
+                if (who.isBlank() || !target.contains(who, ignoreCase = true)) return VoiceReply("Who would you like me to call?")
             }
             report("Waiting for Visor…")
             return newCall(turn, name, args)
         }
-        if (needsView) return newCall(turn, "look_at_view", JSONObject())
+        if (needsView && action == null) return newCall(turn, "look_at_view", JSONObject())
         if (action != null) {
             if (action in setOf("take_photo","record_video","stop_recording","record_hyperlapse","find_phone"))
                 return newCall(turn, action, JSONObject())
