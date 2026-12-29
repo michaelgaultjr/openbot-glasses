@@ -6,13 +6,12 @@ android {
         applicationId = "com.thegaultfamily.openbotglasses.link"
         minSdk = 31
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.5.0-preview"
+        versionCode = 13
+        versionName = "0.6.0-preview"
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
 dependencies {
-    implementation("com.macedonga.visor:kit:0.1.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

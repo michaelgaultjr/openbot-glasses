@@ -14,28 +14,24 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - name: Install SDK
         run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
-      - name: Test host transport
-        run: node --test host/server.test.mjs
-      - name: Test host and skill installers
-        run: python3 -m unittest discover -s host -p 'test_*.py'
       - name: Build and check Android
         run: chmod +x gradlew && ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon
-      - name: Package host
-        run: tar -czf openbot-glasses-host.tar.gz host skills docs README.md LICENSE
+      - name: Stage preview
+        run: cp app/build/outputs/apk/debug/app-debug.apk OpenBot-Link-0.6.0.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: openbot-glasses-preview
+          name: OpenBot-Link-0.6.0
+          path: OpenBot-Link-0.6.0.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-reports
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            openbot-glasses-host.tar.gz
             app/build/reports/lint-results-debug.html
             app/build/reports/tests/testDebugUnitTest/
