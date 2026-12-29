@@ -1,17 +1,17 @@
-# Set up OpenBot Link 0.6
+# Set up OpenBot Link 0.7
 
-Link accepts text requests from apps on the same Android phone and sends them to specific OpenBot main chats. It does not connect to Visor or WCS. You can use Visor as a client.
+Link accepts Chat Completions requests from apps on the same Android phone and sends them to specific OpenBot main chats. Visor can request a tool through the normal provider protocol. Link never initiates a Visor or WCS connection. 
 
 ## 1. Connect OpenBot
 
 1. In OpenBot, create an MCP connection limited to the agents you want to use. Grant Tasks for discovery and Chats for messages. Chats also permits reading chat history. Link uses only `list_agents` and `send_chat_message`. Give this access only to trusted apps.
 2. On Android, install the preview APK. Use the full OpenBot MCP URL and MCP key. Prefer HTTPS. HTTP works for private IPv4 addresses on trusted networks. Tap **Find agents**.
-3. Select one or more agents. Configure **Custom instructions** independently on each card, then tap **Save and start servers**. A persistent Android service notification indicates that Link is running. No other phone permissions or pairing codes are needed.
+3. Select one or more agents. Configure **Custom instructions** and **Quick response** independently on each card as described below, then tap **Save and start servers**. A persistent Android service notification indicates that Link is running. No other phone permissions or pairing codes are needed.
 4. Copy each card’s URL and API key into the corresponding client. Do not give the client your OpenBot MCP key. Treat each server key as permission to send messages to that one agent.
 
 The first URL is typically `http://127.0.0.1:18788/v1`. Use the URL shown for each agent. Ports and keys stay with the agent ID across refreshes. Changing the connection or removing an agent and rediscovering it creates fresh credentials. **Stop and edit** stops all servers. Uncheck an agent and restart to disable only that agent.
 
-If you update an older installation in place, refresh agents and reselect them. Old proxy addresses and keys no longer work. No change to WCS is necessary. Existing services on other machines are not modified.
+Settings, ports and keys carry forward from 0.6 if Android accepts the APK as an update. For versions before 0.6, refresh agents and reselect them. Old proxy addresses and keys no longer work. No change to WCS is necessary. Existing services on other machines are not modified.
 
 ## 2. Choose what reaches each agent
 
@@ -24,17 +24,43 @@ To invoke a local glasses skill, paste its full OpenBot mention into the replace
 
 OpenBot accepts one text field. Neither mode resends prior conversation turns, model settings or tools. Follow-ups use the existing main chat. In replacement mode, Link also strips a complete leading `[Sent from Visor. …]` block followed by a blank line when a client flattens it into the user message. Ordinary bracketed text is preserved.
 
-## 3. Use Visor 4.2
+## 3. Configure Quick response
 
-Under **Agents → Other**, paste one server URL and its API key. Set **Name you say** to the matching name. Repeat for additional agents. Visor discovers one model per server.
+Enable **Quick response** on Echo. Scroll below the agent cards. Enter the base URL of a trusted OpenAI-compatible model provider such as your oMLX server, ending in `/v1`, and the exact model ID. Enter the model API key if required. The optional vision ID selects a different model at the same endpoint for pictures. Use a model that accepts JPEG inputs. Never use Link's local URL as its own upstream.
 
-For a direct path to Echo, turn on **Answer every question** for Echo. When using named agents through another assistant, that assistant can decide whether to delegate and how to phrase the request. Remove any old forwarding prompts or duplicate tool routes if they would submit the same request twice.
+The quick model receives the current request, context from requested tools, and photos where applicable. It does not receive the OpenBot credentials, custom prefix or conversation history. Link asks the model to disable thinking with `reasoning_effort: "none"` and `chat_template_kwargs.enable_thinking: false`. Model support varies. This does not change Echo’s model or reasoning.
 
-Try a harmless request such as “What time is it?” Open Echo’s chat and verify a single message with the intended prefix. Check the same test on a second agent with different instructions. The confirmation **Sent.** means OpenBot returned a message ID. It does not indicate that the task finished. The agent’s own skill or WCS can deliver the final response. Link never calls notification tools or polls for a result.
+| Example | Expected handling |
+| --- | --- |
+| “Call Hal” | Visor’s call tool. A failed or ambiguous call stays on the phone. |
+| “Take a picture” or “Start recording” | Visor’s own shortcuts or camera tools. No Echo submission. |
+| “Check my messages” | The model briefly reports Visor's result. |
+| “Check my messages and draft a response” | Link adds the message result to the request for Echo. |
+| “I just spoke with Hal” or “What did we decide?” | Echo receives the original request. Link speaks a brief acknowledgment once accepted. |
+| “Look at this label and identify the part” | The vision model extracts visible details. Echo receives those observations with the original question. |
+
+Link recognizes common English commands for calls, message and notification checks, recent calls, photo and recording controls, finding the phone, opening apps, media and volume. The quick model can request only a matching built-in tool advertised by Visor. No agent calls or arbitrary MCP tools are offered. A local command is limited to one action. The model cannot take further actions based on content returned from a tool. Visor handles permissions. Disable unwanted tools in Visor.
+
+For visual questions, Visor may attach the JPEG to the first request. If offered, Link can request the current view with `look_at_view`. Saving a photo with `take_photo` does not return a picture. Link sends the image to your vision endpoint, then sends only text observations to OpenBot. If there is no usable photo or vision result, Link reports the problem. It does not invent a description.
+
+## 4. Connect Visor 4.2
+
+Use **Meta AI → Custom wake phrase → Server for your phrase** for Hey Echo. Paste the URL and key copied from Echo's Link card, select the listed model and allow the service. Keep **Send voice audio** off for transcribed requests. Under **How it answers**, enable **Use the camera** for visual questions. Allow Voice photos for saved images. Enable phone tool access only where you want it. You can also use the regular OpenAI-compatible provider. Leave the existing Hey Meta provider in place if you only want the custom phrase.
+
+The **Agents → Other** option does not supply the phone tool loop. Avoid using **Answer every question** as the connection for this setup. Remove duplicate agent forwarding prompts and tool routes. Visor may resolve camera keywords before they reach Link.
+
+After an accepted handoff Link calls `end_conversation` if offered and gives a brief acknowledgment. Echo can take as long as needed in its main chat. Configure Echo’s glasses skill or WCS separately for a later spoken result. Link does not wait for the final answer. With **Quick response** off the behavior remains “Sent.” for text requests.
+
+## 5. Verify on the phone
+
+1. Try “I just spoke with Hal.” Confirm one OpenBot message and one quick acknowledgment. Check that the glasses skill handles the later answer.
+2. Try a camera command, then check that no OpenBot message was created.
+3. Say “Look at this label and identify the part.” Verify that the original question and visual observations arrive together in the same chat.
+4. Try a simple message check and verify that it remains in Visor. A compound request can send up to 5,000 characters from the tool result to OpenBot, so use a trusted model and agent.
 
 ## API and limits
 
-- Supply `Authorization: Bearer <agent API key>`. Use `GET /v1/models` and send the returned model ID in `POST /v1/chat/completions` with a JSON body and a final user message. Link accepts regular JSON and returns a short receipt in JSON or SSE (`stream: true`). It does not generate model answers.
-- Text only, up to 32,000 characters after formatting. Images, audio, tool-result turns, wrong models and known Visor background writing prompts are rejected. Servers bind to IPv4 loopback and reject browser-origin requests.
-- Identical consecutive requests to one agent within five seconds reuse the receipt. Link sends no automatic retries. For unconfirmed delivery, check the agent’s main chat before repeating the request.
-- Settings and keys are stored using Android Keystore encryption. Link does not persist prompt history. The receiving OpenBot chat stores submitted messages.
+- Use the chosen agent's bearer key with `GET /v1/models` and `POST /v1/chat/completions`. Regular JSON and SSE replies are supported. The quick provider supports text and an inline JPEG or PNG. Tools require Visor's follow-up requests.
+- Maximum accepted body is 8 MiB. The formatted OpenBot message can contain up to 32,000 characters. Keep the custom prefix short. Background writing jobs are rejected.
+- Link suppresses repeated consecutive requests for five seconds. Tool results are matched by call ID. It never automatically retries the OpenBot send. Check chat before repeating an unconfirmed request.
+- Keys and configuration are encrypted with Android Keystore. The app does not persist transcripts or images. OpenBot and your chosen model server may retain data according to their settings.

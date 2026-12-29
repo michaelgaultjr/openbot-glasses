@@ -1,10 +1,12 @@
-# OpenBot Link · 0.6 preview
+# OpenBot Link · 0.7 preview
 
 Run a local OpenAI-compatible Chat Completions server for each OpenBot agent you choose on Android 12 or later. Every server has its own loopback port, model ID, API key and optional instructions.
 
 [Connect agents and configure instructions](link/README.md)
 
-Link submits the current text request to the selected agent’s main OpenBot chat and acknowledges delivery. The agent handles the work. If you want a spoken result, configure it separately in your agent. The app needs no Visor login, Visor SDK, phone tools, Linux relay, WCS connection or intermediary model.
+Choose **Quick response** to let an OpenAI-compatible model prepare a brief acknowledgment or use Visor’s offered device tools. Questions and statements go to the selected agent’s main chat. A direct phone command can finish in Visor without contacting OpenBot. Leave the switch off for 0.6 receipt-only behavior.
+
+There is no Visor login or SDK, phone tool server, Linux relay or WCS connection in Link. Configure final spoken replies separately on the OpenBot side.
 
 ## Build and test
 
@@ -12,4 +14,4 @@ Use JDK 21 and the Android SDK specified in [the build workflow](.github/workflo
 
 ## Earlier versions
 
-Older host, relay, notification and skill files remain in the repository for reference. They are outside the 0.6 Android build and setup. The last 0.5 preview is [available here](https://github.com/michaelgaultjr/openbot-glasses/tree/57443527b9544fdc446054cf9aa9e09c6b256c7d).
+Older host, relay, notification and skill files remain in the repository for reference. They are outside the 0.7 Android build and setup. The last 0.5 preview is [available here](https://github.com/michaelgaultjr/openbot-glasses/tree/57443527b9544fdc446054cf9aa9e09c6b256c7d).
